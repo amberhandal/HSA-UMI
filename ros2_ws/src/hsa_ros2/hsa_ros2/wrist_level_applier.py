@@ -42,7 +42,7 @@ class WristLevelApplier(Node):
         p('levels_deg', [0.0, 60.0, 120.0, 180.0, 270.0])  # the levels a policy value snaps to
         p('top_deg', 270.0)  # the angle a value of 1.0 means (the recorder's top level)
         p('ramp_deg_per_s', 120.0)
-        p('hold_s', 1.5)  # no second switch within this of the last one (ramp 270->120 takes 1.25 s)
+        p('hold_s', 2.5)  # no second switch within this of the last one (the longest ramp, 270->0, takes 2.25 s)
         p('points_per_chunk', 8)  # the steps executed before the next re-plan (n_action_steps)
         p('tick_hz', 50.0)
         p('execute', True)  # false: decide and log, publish nothing to the wrist

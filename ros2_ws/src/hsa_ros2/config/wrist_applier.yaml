@@ -9,7 +9,7 @@ wrist_level_applier:
     levels_deg: [0.0, 60.0, 120.0, 180.0, 270.0]  # contracted / extra stiff / stiff / home / soft
     top_deg: 270.0
     ramp_deg_per_s: 120.0                         # as the teleop ramps (teleop.yaml wrist.ramp_deg_per_s)
-    hold_s: 1.5                                   # no second switch within this of the last (270 -> 120 takes 1.25 s)
+    hold_s: 2.5                                   # no second switch within this of the last (270 -> 0 takes 2.25 s at 120 deg/s)
     points_per_chunk: 8                           # the steps executed before the next re-plan (n_action_steps)
     tick_hz: 50.0
     execute: true                                 # false = decide and log only
