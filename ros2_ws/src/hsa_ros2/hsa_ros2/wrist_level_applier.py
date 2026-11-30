@@ -1,0 +1,164 @@
+"""
+Wrist level applier: drive the ODrive HSA wrist from the policy's stiffness output during a rollout.
+
+policy_client_node publishes the action's gripper slot as a JointTrajectory on /polyumi/target_gripper (one point
+per action step, positions[0] = the policy's value; with gripper_max_width_m 1.0 in inference.yaml the value is
+the level 0..1 unclamped). This node turns each chunk into a wrist command the way the sim client's ZApplier does:
+the median of the chunk's executed steps is snapped to the nearest configured level, a switch is taken only when the
+nearest level changes and not again within hold_s, and the command is ramped to the level's extension angle on the
+wrist's joint_commands topic. The applied level (angle / top) goes out on /hsa/wrist_level every tick for the
+recorder's action slot, and every switch is logged (and appended as a JSON line to log_path when set).
+
+    python3 -m hsa_ros2.wrist_level_applier --ros-args --params-file $(ros2 pkg prefix --share hsa_ros2)/config/wrist_applier.yaml
+    ... -p execute:=false     # log what it would do, command nothing (dry run; use with the client's dry run and
+                              # input_topic:=/polyumi/target_gripper_preview)
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+
+import numpy as np
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float32, Float32MultiArray
+from trajectory_msgs.msg import JointTrajectory
+
+from hsa_ros2.wrist_level_math import Ramp, SwitchGate, chunk_value, nearest_level
+
+WRIST_JOINTS = [f'hsa_{i}' for i in range(1, 7)]
+
+
+class WristLevelApplier(Node):
+    def __init__(self):
+        super().__init__('wrist_level_applier')
+        p = self.declare_parameter
+        p('input_topic', '/polyumi/target_gripper')  # the client's gripper-slot chunks (or _preview in a dry run)
+        p('command_topic', '/hsa_odrive_control/joint_commands')  # Float32MultiArray, six extension angles (deg)
+        p('state_topic', '/hsa/wrist/state')  # hsa_wrist_msgs/WristState: where the ramp starts from
+        p('wrist_level_topic', '/hsa/wrist_level')  # applied level 0..1, for the recorder's action slot
+        p('levels_deg', [0.0, 60.0, 120.0, 180.0, 270.0])  # the levels a policy value snaps to
+        p('top_deg', 270.0)  # the angle a value of 1.0 means (the recorder's top level)
+        p('ramp_deg_per_s', 120.0)
+        p('hold_s', 1.5)  # no second switch within this of the last one (ramp 270->120 takes 1.25 s)
+        p('points_per_chunk', 8)  # the steps executed before the next re-plan (n_action_steps)
+        p('tick_hz', 50.0)
+        p('execute', True)  # false: decide and log, publish nothing to the wrist
+        p('start_level', -1)  # index to hold before the first chunk (-1 = leave the wrist where it is)
+        p('log_path', '')  # JSON lines of every switch (empty = log only)
+        g = lambda n: self.get_parameter(n).value  # noqa: E731
+        self._levels = [float(v) for v in g('levels_deg')]
+        self._top = float(g('top_deg'))
+        self._n = int(g('points_per_chunk'))
+        self._execute = bool(g('execute'))
+        self._hz = float(g('tick_hz'))
+        self._gate = SwitchGate(float(g('hold_s')))
+        self._ramp: Ramp | None = None
+        self._rate = float(g('ramp_deg_per_s'))
+        self._reported_deg: float | None = None
+        self._target_deg: float | None = None
+        self._last_value = float('nan')
+        self._n_chunks = 0
+        self._log_path = str(g('log_path'))
+        self._t0 = time.time()
+
+        self._cmd_pub = self.create_publisher(Float32MultiArray, str(g('command_topic')), 10) if self._execute else None
+        self._level_pub = self.create_publisher(Float32, str(g('wrist_level_topic')), 10)
+        self.create_subscription(JointTrajectory, str(g('input_topic')), self._chunk_cb, 10)
+        try:
+            from hsa_wrist_msgs.msg import WristState
+
+            self.create_subscription(WristState, str(g('state_topic')), self._state_cb, 10)
+        except ImportError:
+            self.get_logger().warning(
+                'hsa_wrist_msgs not importable (source the wrist_control workspace): the ramp starts from the first '
+                'level instead of the measured extension'
+            )
+        start = int(g('start_level'))
+        if 0 <= start < len(self._levels):
+            self._gate.request(start, 0.0)
+            self._target_deg = self._levels[start]
+        self.create_timer(1.0 / self._hz, self._tick)
+        self.get_logger().info(
+            f'levels {self._levels} deg (1.0 = {self._top:.0f}), ramp {self._rate:.0f} deg/s, hold {self._gate.hold_s} s, '
+            f'{"EXECUTING on " + str(g("command_topic")) if self._execute else "DRY RUN (no wrist commands)"}; '
+            f'listening on {g("input_topic")}'
+        )
+
+    # -- inputs --------------------------------------------------------------------------------
+    def _state_cb(self, msg) -> None:
+        cmd = np.asarray(msg.command_deg, dtype=float)
+        ext = np.asarray(msg.extension_deg, dtype=float)
+        if cmd.size and np.all(np.isfinite(cmd)):
+            self._reported_deg = float(np.mean(cmd))
+        elif ext.size and np.all(np.isfinite(ext)):
+            self._reported_deg = float(np.mean(ext))
+
+    def _chunk_cb(self, msg: JointTrajectory) -> None:
+        values = [pt.positions[0] for pt in msg.points if pt.positions]
+        if not values:
+            return
+        self._n_chunks += 1
+        value = chunk_value(values, self._n)
+        self._last_value = value
+        level = nearest_level(value, self._levels, self._top)
+        now = time.time() - self._t0
+        before = self._gate.current
+        if self._gate.request(level, now):
+            if self._gate.current != before:
+                self._target_deg = self._levels[self._gate.current]
+                self._log_switch(now, before, self._gate.current, value)
+        elif self._n_chunks % 5 == 0:
+            self.get_logger().info(
+                f'chunk asks for level {level} ({self._levels[level]:.0f} deg, value {value:.3f}) within the hold; '
+                f'keeping {self._gate.current}',
+                throttle_duration_sec=2.0,
+            )
+
+    def _log_switch(self, now: float, before, after: int, value: float) -> None:
+        self.get_logger().info(
+            f'switch {before} -> {after}: {self._levels[after]:.0f} deg (policy value {value:.3f}) at t={now:.1f} s; '
+            f'switches so far {self._gate.n_switches}'
+        )
+        if self._log_path:
+            with open(self._log_path, 'a') as f:
+                f.write(json.dumps(dict(t=round(now, 3), wall=time.time(), from_level=before, to_level=after,
+                                        deg=self._levels[after], value=round(value, 4))) + '\n')
+
+    # -- output --------------------------------------------------------------------------------
+    def _tick(self) -> None:
+        if self._target_deg is None:
+            return  # nothing requested yet: leave the wrist where it is
+        if self._ramp is None:
+            start = self._reported_deg if self._reported_deg is not None else self._levels[0]
+            self._ramp = Ramp(float(np.clip(start, min(self._levels), max(self._levels))), self._rate)
+            self.get_logger().info(f'ramp starts at {self._ramp.position:.0f} deg')
+        deg = self._ramp.step(self._target_deg, 1.0 / self._hz)
+        if self._cmd_pub is not None:
+            self._cmd_pub.publish(Float32MultiArray(data=[deg] * len(WRIST_JOINTS)))
+        self._level_pub.publish(Float32(data=float(np.clip(self._target_deg / (self._top or 1.0), 0.0, 1.0))))
+
+    def summary(self) -> str:
+        return (f'{self._n_chunks} chunks, {self._gate.n_switches} switches, {self._gate.n_rejected} rejected in the hold, '
+                f'final level {self._gate.current}')
+
+
+def main() -> None:
+    from rclpy.executors import ExternalShutdownException
+
+    rclpy.init()
+    node = WristLevelApplier()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.get_logger().info(node.summary())
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

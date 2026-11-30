@@ -1,0 +1,17 @@
+# wrist_level_applier: the policy's stiffness output -> the ODrive HSA wrist, during rollouts (rollout_session.sh).
+# Levels and top angle must match teleop.yaml's wrist.levels_deg: the recorder stored angle / 270 in the action.
+wrist_level_applier:
+  ros__parameters:
+    input_topic: /polyumi/target_gripper          # policy_client_node's gripper-slot chunks (execute_motion true)
+    command_topic: /hsa_odrive_control/joint_commands
+    state_topic: /hsa/wrist/state
+    wrist_level_topic: /hsa/wrist_level           # applied level 0..1: the recorder's action slot in rollouts
+    levels_deg: [0.0, 60.0, 120.0, 180.0, 270.0]  # contracted / extra stiff / stiff / home / soft
+    top_deg: 270.0
+    ramp_deg_per_s: 120.0                         # as the teleop ramps (teleop.yaml wrist.ramp_deg_per_s)
+    hold_s: 1.5                                   # no second switch within this of the last (270 -> 120 takes 1.25 s)
+    points_per_chunk: 8                           # the steps executed before the next re-plan (n_action_steps)
+    tick_hz: 50.0
+    execute: true                                 # false = decide and log only
+    start_level: -1                               # -1: leave the wrist at its GUI/teleop setting until the first chunk
+    log_path: ''                                  # rollout_session sets this to <eval>/wrist_switches.jsonl
