@@ -87,6 +87,7 @@ class WristLevelApplier(Node):
             self._gate.request(start, 0.0)
             self._target_deg = self._levels[start]
         self.create_timer(1.0 / self._hz, self._tick)
+        self.create_timer(1.0, self._check_publishers)
         self.get_logger().info(
             f'levels {self._levels} deg (1.0 = {self._top:.0f}), ramp {self._rate:.0f} deg/s, hold {self._gate.hold_s} s, '
             f'{"EXECUTING on " + str(g("command_topic")) if self._execute else "DRY RUN (no wrist commands)"}; '
@@ -133,6 +134,17 @@ class WristLevelApplier(Node):
             with open(self._log_path, 'a') as f:
                 f.write(json.dumps(dict(t=round(now, 3), wall=time.time(), from_level=before, to_level=after,
                                         deg=self._levels[after], value=round(value, 4))) + '\n')
+
+    def _check_publishers(self) -> None:
+        """Another publisher on the wrist command topic (the joint GUI's Publishing, the teleop) fights this node."""
+        if self._cmd_pub is None or self._target_deg is None:
+            return
+        others = self.count_publishers(self._cmd_pub.topic_name) - 1
+        if others > 0:
+            self.get_logger().error(
+                f'{others} OTHER publisher(s) on {self._cmd_pub.topic_name}: the wrist is being yanked between two '
+                'commands (buzzing). Turn the joint GUI\'s Publishing OFF / quit the teleop, and discard this trial.'
+            )
 
     # -- output --------------------------------------------------------------------------------
     def _release(self) -> None:
