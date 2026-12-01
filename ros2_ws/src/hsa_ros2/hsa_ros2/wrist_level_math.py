@@ -13,17 +13,24 @@ from __future__ import annotations
 import numpy as np
 
 
-def nearest_level(value01: float, levels_deg, top_deg: float) -> int:
+def nearest_level(value01: float, levels_deg, top_deg: float, current: int | None = None, hysteresis_deg: float = 0.0) -> int:
     """
     Index of the level nearest to ``value01`` (a 0..1 policy value), comparing in degrees.
 
-    Out-of-range values clamp to the end levels; NaN maps to the first (stiffest) level, the safe side.
+    With ``current`` given, another level is chosen only when it is nearer by more than ``hysteresis_deg``: a value
+    hovering at the midpoint between two levels (0.83 between 180 and 270) would otherwise flip the wrist every hold
+    period. Out-of-range values clamp to the end levels; NaN maps to the first (stiffest) level, the safe side.
     """
     v = float(value01)
     if not np.isfinite(v):
         return 0
     deg = np.clip(v, 0.0, 1.0) * float(top_deg)
-    return int(np.argmin(np.abs(np.asarray(levels_deg, dtype=float) - deg)))
+    dist = np.abs(np.asarray(levels_deg, dtype=float) - deg)
+    best = int(np.argmin(dist))
+    if current is not None and 0 <= current < len(dist) and best != current:
+        if dist[current] - dist[best] <= float(hysteresis_deg):
+            return int(current)
+    return best
 
 
 def chunk_value(values, n: int) -> float:

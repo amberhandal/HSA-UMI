@@ -53,3 +53,12 @@ def test_ramp_is_rate_limited_and_reaches_the_target():
     assert r.at(120.0)
     r2 = Ramp(0.0, 0.0)  # rate 0 = no ramp
     assert r2.step(180.0, 0.02) == 180.0
+
+
+def test_nearest_level_hysteresis_holds_a_midpoint_value():
+    # 0.83 * 270 = 224 deg: 44 from 180, 46 from 270. Without hysteresis it flips with the noise; with it, it stays.
+    assert nearest_level(0.83, LEVELS, TOP) == 3
+    assert nearest_level(0.83, LEVELS, TOP, current=4, hysteresis_deg=25.0) == 4
+    assert nearest_level(0.83, LEVELS, TOP, current=3, hysteresis_deg=25.0) == 3
+    # a clear request still switches
+    assert nearest_level(0.44, LEVELS, TOP, current=4, hysteresis_deg=25.0) == 2

@@ -52,6 +52,9 @@ class WristLevelApplier(Node):
         # between trials) and forget the level, so the next trial's first chunk is taken and the ramp re-seeds
         # from the measured extension. 0 = never release.
         p('idle_release_s', 3.0)
+        # A level other than the current one is taken only when it is nearer by more than this (deg): the policy's
+        # value sitting at a midpoint would otherwise flip the wrist every hold period.
+        p('hysteresis_deg', 25.0)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self._levels = [float(v) for v in g('levels_deg')]
         self._top = float(g('top_deg'))
@@ -67,12 +70,16 @@ class WristLevelApplier(Node):
         self._n_chunks = 0
         self._log_path = str(g('log_path'))
         self._idle_release = float(g('idle_release_s'))
+        self._hyst = float(g('hysteresis_deg'))
+        self._last_sent_deg: float | None = None
+        self._foreign = 0  # commands on the wrist topic that are not ours
         self._last_chunk_t: float | None = None
         self._t0 = time.time()
 
         self._cmd_pub = self.create_publisher(Float32MultiArray, str(g('command_topic')), 10) if self._execute else None
         self._level_pub = self.create_publisher(Float32, str(g('wrist_level_topic')), 10)
         self.create_subscription(JointTrajectory, str(g('input_topic')), self._chunk_cb, 10)
+        self.create_subscription(Float32MultiArray, str(g('command_topic')), self._command_seen_cb, 10)
         try:
             from hsa_wrist_msgs.msg import WristState
 
@@ -111,7 +118,7 @@ class WristLevelApplier(Node):
         self._last_chunk_t = time.time()
         value = chunk_value(values, self._n)
         self._last_value = value
-        level = nearest_level(value, self._levels, self._top)
+        level = nearest_level(value, self._levels, self._top, current=self._gate.current, hysteresis_deg=self._hyst)
         now = time.time() - self._t0
         before = self._gate.current
         if self._gate.request(level, now):
@@ -135,15 +142,20 @@ class WristLevelApplier(Node):
                 f.write(json.dumps(dict(t=round(now, 3), wall=time.time(), from_level=before, to_level=after,
                                         deg=self._levels[after], value=round(value, 4))) + '\n')
 
-    def _check_publishers(self) -> None:
-        """Another publisher on the wrist command topic (the joint GUI's Publishing, the teleop) fights this node."""
-        if self._cmd_pub is None or self._target_deg is None:
+    def _command_seen_cb(self, msg: Float32MultiArray) -> None:
+        """Every command on the wrist topic: one that is not the angle we last sent came from someone else."""
+        if self._cmd_pub is None or self._target_deg is None or not msg.data:
             return
-        others = self.count_publishers(self._cmd_pub.topic_name) - 1
-        if others > 0:
+        if self._last_sent_deg is None or abs(float(msg.data[0]) - self._last_sent_deg) > 0.6:
+            self._foreign += 1
+
+    def _check_publishers(self) -> None:
+        """Commands from another node (the joint GUI's Publishing, the teleop) fight this node: say so, loudly."""
+        n, self._foreign = self._foreign, 0
+        if n:
             self.get_logger().error(
-                f'{others} OTHER publisher(s) on {self._cmd_pub.topic_name}: the wrist is being yanked between two '
-                'commands (buzzing). Turn the joint GUI\'s Publishing OFF / quit the teleop, and discard this trial.'
+                f'{n} wrist command(s)/s from ANOTHER node on {self._cmd_pub.topic_name}: the wrist is being yanked '
+                'between two commands. Turn the joint GUI\'s Publishing OFF / park the teleop, and discard this trial.'
             )
 
     # -- output --------------------------------------------------------------------------------
@@ -166,6 +178,7 @@ class WristLevelApplier(Node):
             self.get_logger().info(f'ramp starts at {self._ramp.position:.0f} deg')
         deg = self._ramp.step(self._target_deg, 1.0 / self._hz)
         if self._cmd_pub is not None:
+            self._last_sent_deg = deg
             self._cmd_pub.publish(Float32MultiArray(data=[deg] * len(WRIST_JOINTS)))
         self._level_pub.publish(Float32(data=float(np.clip(self._target_deg / (self._top or 1.0), 0.0, 1.0))))
 
