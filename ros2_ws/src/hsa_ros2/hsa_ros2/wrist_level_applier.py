@@ -57,7 +57,7 @@ class WristLevelApplier(Node):
         p('hysteresis_deg', 25.0)
         # A new level is taken only when it is the majority of the last `confirm_chunks` chunks' requests (a
         # diffusion policy samples one mode per re-plan; with a bimodal stiffness it would flip the wrist each chunk).
-        p('confirm_chunks', 3)
+        p('confirm_chunks', 4)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self._levels = [float(v) for v in g('levels_deg')]
         self._top = float(g('top_deg'))

@@ -16,5 +16,5 @@ wrist_level_applier:
     start_level: -1                               # -1: leave the wrist at its GUI/teleop setting until the first chunk
     log_path: ''                                  # rollout_session sets this to <eval>/wrist_switches.jsonl
     hysteresis_deg: 25.0                          # another level is taken only when nearer by more than this
-    confirm_chunks: 3                             # a new level needs a majority of the last N chunks (one chunk ~1 s)
+    confirm_chunks: 4                             # a new level needs more than half of the last N chunks (one chunk ~1 s); 4 -> 3 of 4, so an alternating request never switches
     idle_release_s: 3.0                           # no chunk for this long = trial over: stop commanding, forget the level
