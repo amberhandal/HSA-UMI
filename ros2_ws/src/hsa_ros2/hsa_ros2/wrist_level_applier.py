@@ -48,6 +48,10 @@ class WristLevelApplier(Node):
         p('execute', True)  # false: decide and log, publish nothing to the wrist
         p('start_level', -1)  # index to hold before the first chunk (-1 = leave the wrist where it is)
         p('log_path', '')  # JSON lines of every switch (empty = log only)
+        # No chunk for this long = the trial is over: stop commanding the wrist (so the GUI / teleop can move it
+        # between trials) and forget the level, so the next trial's first chunk is taken and the ramp re-seeds
+        # from the measured extension. 0 = never release.
+        p('idle_release_s', 3.0)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self._levels = [float(v) for v in g('levels_deg')]
         self._top = float(g('top_deg'))
@@ -62,6 +66,8 @@ class WristLevelApplier(Node):
         self._last_value = float('nan')
         self._n_chunks = 0
         self._log_path = str(g('log_path'))
+        self._idle_release = float(g('idle_release_s'))
+        self._last_chunk_t: float | None = None
         self._t0 = time.time()
 
         self._cmd_pub = self.create_publisher(Float32MultiArray, str(g('command_topic')), 10) if self._execute else None
@@ -101,6 +107,7 @@ class WristLevelApplier(Node):
         if not values:
             return
         self._n_chunks += 1
+        self._last_chunk_t = time.time()
         value = chunk_value(values, self._n)
         self._last_value = value
         level = nearest_level(value, self._levels, self._top)
@@ -128,9 +135,19 @@ class WristLevelApplier(Node):
                                         deg=self._levels[after], value=round(value, 4))) + '\n')
 
     # -- output --------------------------------------------------------------------------------
+    def _release(self) -> None:
+        self.get_logger().info(
+            f'no chunk for {self._idle_release:.0f} s: releasing the wrist ({self.summary()}); the next trial re-seeds'
+        )
+        self._target_deg, self._ramp, self._last_chunk_t = None, None, None
+        self._gate = SwitchGate(self._gate.hold_s)
+
     def _tick(self) -> None:
+        if (self._target_deg is not None and self._idle_release > 0 and self._last_chunk_t is not None
+                and time.time() - self._last_chunk_t > self._idle_release):
+            self._release()
         if self._target_deg is None:
-            return  # nothing requested yet: leave the wrist where it is
+            return  # nothing requested yet (or released between trials): leave the wrist where it is
         if self._ramp is None:
             start = self._reported_deg if self._reported_deg is not None else self._levels[0]
             self._ramp = Ramp(float(np.clip(start, min(self._levels), max(self._levels))), self._rate)

@@ -15,3 +15,4 @@ wrist_level_applier:
     execute: true                                 # false = decide and log only
     start_level: -1                               # -1: leave the wrist at its GUI/teleop setting until the first chunk
     log_path: ''                                  # rollout_session sets this to <eval>/wrist_switches.jsonl
+    idle_release_s: 3.0                           # no chunk for this long = trial over: stop commanding, forget the level
