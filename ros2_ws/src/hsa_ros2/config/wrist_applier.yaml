@@ -11,6 +11,7 @@ wrist_level_applier:
     ramp_deg_per_s: 120.0                         # as the teleop ramps (teleop.yaml wrist.ramp_deg_per_s)
     hold_s: 2.5                                   # no second switch within this of the last (270 -> 0 takes 2.25 s at 120 deg/s)
     points_per_chunk: 8                           # the steps executed before the next re-plan (n_action_steps)
+    chunk_point: end                              # 'end' = the chunk's last quarter (a predicted switch lands there); 'executed' = the first points_per_chunk
     tick_hz: 50.0
     execute: true                                 # false = decide and log only
     start_level: -1                               # -1: leave the wrist at its GUI/teleop setting until the first chunk

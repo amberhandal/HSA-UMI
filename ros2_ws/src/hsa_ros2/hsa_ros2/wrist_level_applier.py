@@ -44,6 +44,11 @@ class WristLevelApplier(Node):
         p('ramp_deg_per_s', 120.0)
         p('hold_s', 2.5)  # no second switch within this of the last one (the longest ramp, 270->0, takes 2.25 s)
         p('points_per_chunk', 8)  # the steps executed before the next re-plan (n_action_steps)
+        # Which part of the chunk to obey: 'executed' = the median of the first points_per_chunk steps, 'end' = the
+        # median of the chunk's last quarter. A policy that cannot see the wrist's state predicts a switch as a ramp
+        # late in every chunk ("stiffen in 1 s"); with 'executed' that switch never falls inside the executed steps
+        # and is re-predicted for ever, so 'end' is the default.
+        p('chunk_point', 'end')
         p('tick_hz', 50.0)
         p('execute', True)  # false: decide and log, publish nothing to the wrist
         p('start_level', -1)  # index to hold before the first chunk (-1 = leave the wrist where it is)
@@ -62,6 +67,7 @@ class WristLevelApplier(Node):
         self._levels = [float(v) for v in g('levels_deg')]
         self._top = float(g('top_deg'))
         self._n = int(g('points_per_chunk'))
+        self._chunk_point = str(g('chunk_point'))
         self._execute = bool(g('execute'))
         self._hz = float(g('tick_hz'))
         self._gate = SwitchGate(float(g('hold_s')))
@@ -121,7 +127,11 @@ class WristLevelApplier(Node):
             return
         self._n_chunks += 1
         self._last_chunk_t = time.time()
-        value = chunk_value(values, self._n)
+        if self._chunk_point == 'end':
+            tail = values[-max(1, len(values) // 4):]
+            value = chunk_value(tail, len(tail))
+        else:
+            value = chunk_value(values, self._n)
         self._last_value = value
         level = nearest_level(value, self._levels, self._top, current=self._gate.current, hysteresis_deg=self._hyst)
         now = time.time() - self._t0
