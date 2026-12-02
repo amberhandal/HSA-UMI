@@ -10,6 +10,7 @@
 #     ARDUCAM=0 ./rollout_session.sh noarducam_ep025               # task=hsa_umi_wrist_no_arducam: wrist state only, no baseplate camera
 #     ARDUCAM=plate ./rollout_session.sh plate_ep030               # task=hsa_umi_wrist_plate: wrist state + plate pose, no camera image
 #     ARDUCAM=none ./rollout_session.sh v2f_ep025                 # task=hsa_umi_force on the wrist: nothing but tip camera + force sent; the wrist stack runs for the applier
+#     INFERENCE_PORT=8003 ./rollout_session.sh stiff_f_ep015 ...     # the checkpoint's server port on lamb, through the ssh tunnel (localhost)
 #     TELEOP=0 ./rollout_session.sh ep025                          # no reposition window (teleop + tip camera viewer); the client runs the camera
 #     ./rollout_session.sh --kill                                  # ^C every pane, then close the session
 #
@@ -109,7 +110,18 @@ WHITE_BALANCE="${WHITE_BALANCE:-${S_WB:-4600}}"
 SATURATION="${SATURATION:-${S_SAT:-90}}"          # 0-128, the camera's default 90
 BLUE_GAIN="${BLUE_GAIN:-${S_BG:-1.0}}"            # restamp_image multiplies the blue channel
 CAMERA_FROM="$([ -n "$S_EXP" ] && echo "from the demos' sidecar" || echo "script defaults: no sidecar in $DATA")"
-INFERENCE_URL="${INFERENCE_URL:-http://lamb.mech.northwestern.edu:8002/predict_cartesian/}"
+# The policy server. lamb's ports are not reachable through the VPN, so the default goes through the ssh tunnel
+# (scratchpad lamb_tunnel.sh: ssh -N -L 8002:localhost:8002 -L 8003:localhost:8003 ... lamb); INFERENCE_PORT picks the
+# checkpoint's port, INFERENCE_URL overrides the whole URL. The launch checks /health and says if nothing answers.
+INFERENCE_PORT="${INFERENCE_PORT:-8002}"
+INFERENCE_URL="${INFERENCE_URL:-http://localhost:$INFERENCE_PORT/predict_cartesian/}"
+INFERENCE_HEALTH="${INFERENCE_URL%predict_cartesian/}health"
+if curl -s -m 4 -o /dev/null -w '%{http_code}' "$INFERENCE_HEALTH" 2>/dev/null | grep -q 200; then
+  INFERENCE_STATE="answers /health"
+else
+  INFERENCE_STATE="NOT ANSWERING $INFERENCE_HEALTH -- start the lamb tunnel (ssh -N -L $INFERENCE_PORT:localhost:$INFERENCE_PORT lamb) or check the server before the first trial"
+  echo "WARNING: policy server $INFERENCE_STATE" >&2
+fi
 # Defaults true because the line is only PRE-TYPED, never run, and the station has its own execute_arm flag.
 EXECUTE_MOTION="${EXECUTE_MOTION:-true}"
 MAX_IMAGE_AGE_S="${MAX_IMAGE_AGE_S:-0.1}"
@@ -254,7 +266,7 @@ mkdir -p "$EVAL" && {
 
 cat <<EOF
 
-Session '$SESSION' is up: checkpoint $CKPT_LABEL, $EVAL ($DONE trials in the ledger), server $INFERENCE_URL.
+Session '$SESSION' is up: checkpoint $CKPT_LABEL, $EVAL ($DONE trials in the ledger), server $INFERENCE_URL ($INFERENCE_STATE).
   camera0: $CAMERA$([ "$CAMERA" = ee_cam ] && echo " exposure=$EXPOSURE white_balance=$WHITE_BALANCE saturation=$SATURATION blue_gain=$BLUE_GAIN") ($CAMERA_FROM)
   ledger condition: $CONDITION (CONDITION= to override); settings of this launch appended to $EVAL/session_settings.txt
 $([ "$WRIST" = 1 ] && echo "  wrist:   wrist stack: Enter (sudo password) | joint gui: Enter -> Enable, set the start level, then Publishing OFF (on = fights the applier: buzzing) | topics: Enter")
