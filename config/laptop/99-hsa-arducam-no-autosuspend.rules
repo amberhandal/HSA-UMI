@@ -1,0 +1,6 @@
+# HSA-UMI: keep the Arducam USB cameras awake (USB autosuspend stalls a camera mid-run, as it did the RealSense).
+# 0c45:6366 is the EE camera (Arducam OV9782 UC852, colour); the matching is by USB id, so another Arducam board with
+# the same Sonix bridge id is kept awake too. Install with
+#     sudo cp config/laptop/99-hsa-arducam-no-autosuspend.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+# Check: cat /sys/class/video4linux/video4/device/../power/control   -> on
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="0c45", ATTR{idProduct}=="6366", TEST=="power/control", ATTR{power/control}="on"

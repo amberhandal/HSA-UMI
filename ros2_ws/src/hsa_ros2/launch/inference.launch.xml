@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Laptop-side inference: the wrist camera + policy_client_node (+ Foxglove).
+  Laptop-side inference: camera0 (camera.launch.xml, the EE Arducam by default) + policy_client_node (+ Foxglove).
 
   The arm's TF (<arm>_link0 -> ... -> TCP) arrives over DDS from the arm box; source
   setup_franka_env.sh first. The policy server is wherever inference_server_url points: this
@@ -28,13 +28,19 @@
   <arg name="execute_motion" default="false"/>
   <arg name="publish_preview" default="true"/>
   <!-- Newest camera frame older than this drops the tick. 0 = auto (~50 ms, assumes a 60 Hz camera);
-       the RealSense runs at 30 Hz, so allow three periods. -->
+       both cameras run at 30 Hz, so allow three periods. -->
   <arg name="max_image_age_s" default="0.1"/>
   <arg name="post_timeout_s" default="1.0"/>
   <!-- Dry-run crutch for a laptop<->station clock skew; never for execution (fix chrony instead). -->
   <arg name="tf_use_latest" default="false"/>
-  <!-- Start the RealSense here (false when camera.launch.xml is already running, e.g. for the recorder). -->
+  <!-- Start camera0 here (false when camera.launch.xml is already running, e.g. for the recorder). -->
   <arg name="camera" default="true"/>
+  <!-- The camera the checkpoint's demos were recorded with (camera.launch.xml). -->
+  <arg name="camera_type" default="ee_cam" description="ee_cam | realsense"/>
+  <arg name="exposure" default="100" description="ee_cam only: 100 us units, 0 = auto; match the demos"/>
+  <arg name="white_balance" default="4600" description="ee_cam only: kelvin, 0 = auto; match the demos"/>
+  <arg name="saturation" default="90" description="ee_cam only: 0-128; match the demos"/>
+  <arg name="blue_gain" default="1.0" description="ee_cam only: blue channel multiplier; match the demos"/>
   <!-- foxglove_bridge on :8765. Off until `sudo apt install ros-kilted-foxglove-bridge`;
        hsa_session.sh turns it on when the package is present. -->
   <arg name="foxglove" default="false"/>
@@ -52,7 +58,13 @@
   <arg name="send_camera1" default="false"/>
   <arg name="camera1_topic" default="/tracking_cam/image_raw"/>
 
-  <include file="$(find-pkg-share hsa_ros2)/launch/camera.launch.xml" if="$(var camera)"/>
+  <include file="$(find-pkg-share hsa_ros2)/launch/camera.launch.xml" if="$(var camera)">
+    <arg name="camera_type" value="$(var camera_type)"/>
+    <arg name="exposure" value="$(var exposure)"/>
+    <arg name="white_balance" value="$(var white_balance)"/>
+    <arg name="saturation" value="$(var saturation)"/>
+    <arg name="blue_gain" value="$(var blue_gain)"/>
+  </include>
 
   <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml" if="$(var foxglove)">
     <arg name="port" value="8765"/>
@@ -62,6 +74,7 @@
 
   <node pkg="polyumi_ros2" exec="policy_client_node" name="policy_client_node" output="screen">
     <param from="$(var inference_config)"/>
+    <param from="$(find-pkg-share hsa_ros2)/config/cameras/$(var camera_type).yaml"/>
     <param from="$(find-pkg-share hsa_ros2)/config/robots/$(var frames).yaml"/>
     <param name="inference_server_url" value="$(var inference_server_url)"/>
     <param name="execute_motion" value="$(var execute_motion)"/>

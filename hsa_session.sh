@@ -7,7 +7,7 @@
 #     ./hsa_session.sh --kill-local    # tear down the LOCAL session only (the remote ones survive)
 #     ./hsa_session.sh --kill          # ...and stop the remote sessions too (pass the same robot:=)
 #
-# robot:=fer  the station runs the arm only; this laptop runs the RealSense, policy_client_node,
+# robot:=fer  the station runs the arm only; this laptop runs camera0, policy_client_node,
 #             Foxglove and, unless POLICY_HOST names a GPU box, the policy server, so inference stays
 #             on loopback (docs/hsa-architecture-options.md).
 # robot:=fr3  the CRB NUC (ssh jailfranka) runs the arm; lamb, cabled to it, runs the client and the
@@ -75,6 +75,8 @@ GRIPPER="${GRIPPER:-}"
 EXECUTE_MOTION="${EXECUTE_MOTION:-true}"
 # Three periods of the 30 Hz colour stream; the auto default assumes a 60 Hz camera.
 MAX_IMAGE_AGE_S="${MAX_IMAGE_AGE_S:-0.1}"
+# camera0 (hsa_ros2 camera.launch.xml): ee_cam | realsense, the camera the checkpoint's demos were recorded with.
+CAMERA="${CAMERA:-ee_cam}"
 
 REMOTE_SESSIONS=("$STATION_SSH_HOST hsa-bringup" "$STATION_SSH_HOST hsa-inference")
 [ -n "$POLICY_HOST" ] && REMOTE_SESSIONS+=("$POLICY_HOST hsa-policy")
@@ -214,7 +216,7 @@ else
   CLIENT_CD="cd $CLIENT_REPO && "; CLIENT_SESS=hsa-client; CLIENT_LAYOUT=window
 fi
 add_pane ros-client "$CLIENT_HOST" "$CLIENT_SESS" "$CLIENT_LAYOUT" "" \
-  "${CLIENT_CD}export HSA_ROBOT=$ROBOT && source setup_franka_env.sh && $(logged policy_client "ros2 launch hsa_ros2 inference.launch.xml robot:=$ROBOT inference_server_url:=$INFERENCE_URL execute_motion:=$EXECUTE_MOTION max_image_age_s:=$MAX_IMAGE_AGE_S foxglove:=$FOXGLOVE")"
+  "${CLIENT_CD}export HSA_ROBOT=$ROBOT && source setup_franka_env.sh && $(logged policy_client "ros2 launch hsa_ros2 inference.launch.xml robot:=$ROBOT camera_type:=$CAMERA inference_server_url:=$INFERENCE_URL execute_motion:=$EXECUTE_MOTION max_image_age_s:=$MAX_IMAGE_AGE_S foxglove:=$FOXGLOVE")"
 
 # ---------------------------------------------------------------------------
 # Probe, open, type
