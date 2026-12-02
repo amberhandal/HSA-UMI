@@ -122,6 +122,12 @@ def rollouts():
             topic, data, t_ns = reader.read_next()
             yield topic, deserialize_message(data, types[topic]), t_ns * 1e-9
     from polyumi_ros2 import hsa_wrist as hw
+    # Every per-axis field of /hsa/wrist/state, written as hsa_<name>_<axis> after the summary columns.
+    WRIST_COLS = [(hw.KEY_WRIST_EXT, 'ext_deg'), (hw.KEY_WRIST_CMD, 'cmd_deg'), (hw.KEY_WRIST_IQ, 'iq_A'), (hw.KEY_WRIST_IQ_SETPOINT, 'iq_setpoint_A'),
+                  (hw.KEY_WRIST_TORQUE, 'torque_Nm'), (hw.KEY_WRIST_TORQUE_TARGET, 'torque_target_Nm'), (hw.KEY_WRIST_MOTOR_POS, 'motor_pos_turns'),
+                  (hw.KEY_WRIST_MOTOR_VEL, 'motor_vel_turns_s'), (hw.KEY_WRIST_BUS_V, 'bus_V'), (hw.KEY_WRIST_BUS_I, 'bus_A'), (hw.KEY_WRIST_FET_TEMP, 'fet_C'),
+                  (hw.KEY_WRIST_MOTOR_TEMP, 'motor_C'), (hw.KEY_WRIST_ERRORS, 'errors'), (hw.KEY_WRIST_AXIS_STATE, 'axis_state')]
+    WRIST_HDR = [f'hsa_{n}_{i}' for _, n in WRIST_COLS for i in range(hw.N_AXES)]
     from scipy.spatial.transform import Rotation as R
     from rclpy.time import Time
     from rclpy.duration import Duration
@@ -153,7 +159,7 @@ def rollouts():
             if r: tag = f"trial_{int(r['rollout']):02d}_{bag.name}_{r['outcome']}{('_' + r['failure_code']) if r['failure_code'] else ''}"; out = dst / 'per_trial' / f'{tag}.csv'
             else: tag = f'unmarked_{bag.name}'; (dst / 'unmarked_bags').mkdir(exist_ok=True); out = dst / 'unmarked_bags' / f'{tag}.csv'
             if out.exists(): continue
-            buf = tf2_ros.Buffer(cache_time=Duration(seconds=1200)); t0 = None; wrench = []; wcmd = []; grip = []; ws = []; chunks = []; plate = []; lvl = []; lat = []
+            buf = tf2_ros.Buffer(cache_time=Duration(seconds=1200)); t0 = None; wrench = []; wcmd = []; grip = []; ws = []; wraw = []; chunks = []; plate = []; lvl = []; lat = []
             for topic, msg, t in read_messages(str(bag)):
                 t0 = t0 or t
                 if topic in ('/tf', '/tf_static'):
@@ -163,6 +169,7 @@ def rollouts():
                 elif topic == '/polyumi/target_gripper' and msg.points: grip.append((t - t0, float(np.median([p.positions[0] for p in msg.points[-4:]]))))
                 elif topic == '/hsa/wrist/state':
                     a = hw.wrist_state_arrays(msg); ws.append((t - t0, float(np.mean(a[hw.KEY_WRIST_EXT])), float(np.abs(a[hw.KEY_WRIST_IQ]).max())))
+                    wraw.append(np.concatenate([a[k] for k, _ in WRIST_COLS]))
                 elif topic == '/platform_pose':
                     pp = msg.pose.position; po = msg.pose.orientation; plate.append((t - t0, pp.x * 1e3, pp.y * 1e3, pp.z * 1e3, float(np.degrees(np.linalg.norm(R.from_quat([po.x, po.y, po.z, po.w]).as_rotvec())))))
                 elif topic == '/hsa/wrist_level': lvl.append((t - t0, msg.data))
@@ -174,7 +181,7 @@ def rollouts():
             T = wr_[-1, 0]; p0 = None
             with open(out, 'w', newline='') as f:
                 w_ = csv.writer(f); w_.writerow(['t_s', 'depth_along_key_mm', 'spin_about_key_deg', 'cmd_spin_about_key_deg', 'force_N', 'fx', 'fy', 'fz', 'tx', 'ty', 'tz',
-                                                 'wrist_cmd_deg', 'wrist_ext_deg', 'wrist_iq_max_A', 'policy_level_01', 'applied_level_01', 'plate_dx_mm', 'plate_dy_mm', 'plate_dz_mm', 'plate_rot_deg', 'inference_latency_s', 'n_chunks_so_far'])
+                                                 'wrist_cmd_deg', 'wrist_ext_deg', 'wrist_iq_max_A', 'policy_level_01', 'applied_level_01', 'plate_dx_mm', 'plate_dy_mm', 'plate_dz_mm', 'plate_rot_deg', 'inference_latency_s', 'n_chunks_so_far'] + (WRIST_HDR if ws else []))
                 for tt in np.arange(0.0, T, 0.1):
                     try: tf = buf.lookup_transform('fr3_link0', 'hsa_tcp', Time(nanoseconds=int((t0 + tt) * 1e9)))
                     except Exception: continue
@@ -189,7 +196,8 @@ def rollouts():
                     fw = wr_[min(np.searchsorted(wr_[:, 0], tt), len(wr_) - 1)]
                     w_.writerow([round(tt, 1), round(float((p - p0) @ z0 * 1e3), 2), round(float(np.degrees((R0.inv() * Rm).as_rotvec()[2])), 2), cs,
                                  round(float(np.linalg.norm(fw[1:4])), 2), *np.round(fw[1:7], 3),
-                                 near(wc, 1) if len(wc) else '', near(wsa, 1) if len(wsa) else '', near(wsa, 2) if len(wsa) else '', near(gr, 1) if len(gr) else '', near(lv, 1) if len(lv) else '', *[near(pla, c) if len(pla) else '' for c in (1, 2, 3, 4)], near(la, 1) if len(la) else '', int(np.searchsorted(ch[:, 0], tt)) if len(ch) else 0])
+                                 near(wc, 1) if len(wc) else '', near(wsa, 1) if len(wsa) else '', near(wsa, 2) if len(wsa) else '', near(gr, 1) if len(gr) else '', near(lv, 1) if len(lv) else '', *[near(pla, c) if len(pla) else '' for c in (1, 2, 3, 4)], near(la, 1) if len(la) else '', int(np.searchsorted(ch[:, 0], tt)) if len(ch) else 0]
+                                + (list(np.round(wraw[min(np.searchsorted(wsa[:, 0], tt), len(wraw) - 1)], 3)) if ws else []))
             print(f'rollout {policy}/{tag}', flush=True)
     eval_summary()
 

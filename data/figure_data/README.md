@@ -47,8 +47,11 @@ demo (outcome, duration, peak and median force); `ledger.csv` and `sidecars.csv`
 records (stage durations, wrench staleness, camera settings).
 
 Rollout per-trial columns (bag evals, 100 Hz): `t_s` from the ledger's start, `force_N_zeroed` (|F| after subtracting
-the median wrench of the 2 s before the trial), `fx..tz` raw. The replay-buffer evals (rigid_v1_*) have the demo
-columns instead. `rollouts/peak_force_per_rollout.csv` is the per-trial peak force table used by the earlier figures.
+the median wrench of the 2 s before the trial), `fx..tz` raw, and for the wrist evals every per-axis field of
+`/hsa/wrist/state` (`hsa_ext_deg_i, hsa_cmd_deg_i, hsa_iq_A_i, hsa_iq_setpoint_A_i, hsa_torque_Nm_i,
+hsa_torque_target_Nm_i, hsa_motor_pos_turns_i, hsa_motor_vel_turns_s_i, hsa_bus_V_i, hsa_bus_A_i, hsa_fet_C_i,
+hsa_motor_C_i, hsa_errors_i, hsa_axis_state_i`, newest sample at or before each instant). The replay-buffer evals
+(rigid_v1_*) have the demo columns instead. `rollouts/peak_force_per_rollout.csv` is the per-trial peak force table used by the earlier figures.
 
 ## hardware/FR3 (NUhaptics NUC, Nov-Dec 2026)
 
@@ -64,7 +67,8 @@ Demo per-trial columns as for the FER, with five stages (align, insert, hold, tu
 `level_cmd_deg` (the commanded wrist level, the policy's 7th action), and all six HSA axes. Rollout per-trial (10 Hz,
 from the bags): `t_s, depth_along_key_mm, spin_about_key_deg, cmd_spin_about_key_deg, force_N, fx..tz, wrist_cmd_deg
 (applier output), wrist_ext_deg (measured mean of six axes), wrist_iq_max_A, policy_level_01 (raw level slot),
-applied_level_01, plate_dx/dy/dz_mm, plate_rot_deg, inference_latency_s, n_chunks_so_far`. `ledger.csv` is the
+applied_level_01, plate_dx/dy/dz_mm, plate_rot_deg, inference_latency_s, n_chunks_so_far`, then the same per-axis
+`hsa_*_i` wrist-state columns as the FER rollouts (14 fields x 6 axes). `ledger.csv` is the
 hand-marked outcome per trial (`bag_matched` = the bag matched by start time; the original `bag` column is off by one
 on three rows); `wrist_switches.jsonl` logs every level switch; `unmarked_bags/` are bags with no ledger row (aborted
 starts), not trials; `eval_summary.csv` one row per eval; `start_pose_per_trial.csv` the TCP pose at the start of every

@@ -3,7 +3,7 @@ Per-trial CSVs for the FER station data (fall 2026): one file per demo episode f
 rollout trial from the eval bags (wrench at 100 Hz, cut at the ledger's start time) or from a rollout replay buffer.
 
     hardware/FER/demos/<set>/per_trial/ep0000.csv + episodes.csv
-    hardware/FER/rollouts/<eval>/per_trial/trial_NN_<outcome>[_<code>].csv
+    hardware/FER/rollouts/<eval>/per_trial/trial_NN_<outcome>[_<code>].csv   (+ every per-axis /hsa/wrist/state field when the bag has it)
 
 Run with the ROS workspaces sourced (rosbag2_py); zarr for the replay buffers.
 """
@@ -15,6 +15,7 @@ K = pathlib.Path(os.path.expanduser('~/hsa-ws/HSA-UMI/data/key_in_hole'))
 OUT = pathlib.Path(os.path.expanduser('~/hsa-ws/HSA-UMI/data/figure_data/hardware/FER'))
 TZ = zoneinfo.ZoneInfo('America/Chicago')
 WRENCH_TOPIC = '/franka_robot_state_broadcaster/external_wrench_in_base_frame'
+WRIST_TOPIC = '/hsa/wrist/state'
 DEMO_SETS = {'rigid_v1': 'rigid/v1', 'rigid_v2': 'rigid/v2', 'wrist_v1_extended': 'wrist/v1', 'passive_v1': 'passive/v1'}
 ROLLOUT_ZARRS = {'rigid_v1_ep045': 'rigid/v1/eval/ep045', 'rigid_v1_force_best': 'rigid/v1/eval/force_best'}
 ROLLOUT_BAGS = {'rigid_v2f_best': 'rigid/v2/eval/v2f_best', 'wrist_v1_noarducam_ep030': 'wrist/v1/eval/noarducam_ep030',
@@ -71,6 +72,12 @@ def rollouts_from_bags(src: pathlib.Path, dst: pathlib.Path):
     import rosbag2_py
     from rclpy.serialization import deserialize_message
     from rosidl_runtime_py.utilities import get_message
+    from polyumi_ros2 import hsa_wrist as hw
+    WRIST_COLS = [(hw.KEY_WRIST_EXT, 'ext_deg'), (hw.KEY_WRIST_CMD, 'cmd_deg'), (hw.KEY_WRIST_IQ, 'iq_A'), (hw.KEY_WRIST_IQ_SETPOINT, 'iq_setpoint_A'),
+                  (hw.KEY_WRIST_TORQUE, 'torque_Nm'), (hw.KEY_WRIST_TORQUE_TARGET, 'torque_target_Nm'), (hw.KEY_WRIST_MOTOR_POS, 'motor_pos_turns'),
+                  (hw.KEY_WRIST_MOTOR_VEL, 'motor_vel_turns_s'), (hw.KEY_WRIST_BUS_V, 'bus_V'), (hw.KEY_WRIST_BUS_I, 'bus_A'), (hw.KEY_WRIST_FET_TEMP, 'fet_C'),
+                  (hw.KEY_WRIST_MOTOR_TEMP, 'motor_C'), (hw.KEY_WRIST_ERRORS, 'errors'), (hw.KEY_WRIST_AXIS_STATE, 'axis_state')]
+    WRIST_HDR = [f'hsa_{n}_{i}' for _, n in WRIST_COLS for i in range(hw.N_AXES)]
     rows = [r for r in csv.DictReader(open(src / 'ledger.csv')) if r.get('started_at', '').strip()]
     if not rows: print(f'{dst.relative_to(OUT)}: ledger has no started_at, skipped', flush=True); return
     (dst / 'per_trial').mkdir(parents=True, exist_ok=True); cache = {}
@@ -79,13 +86,16 @@ def rollouts_from_bags(src: pathlib.Path, dst: pathlib.Path):
         if bag not in cache:
             print('reading', bag, flush=True)
             reader = rosbag2_py.SequentialReader(); reader.open(rosbag2_py.StorageOptions(uri=str(bag), storage_id=''), rosbag2_py.ConverterOptions('', ''))
-            types = {t.name: get_message(t.type) for t in reader.get_all_topics_and_types() if t.name == WRENCH_TOPIC}
-            reader.set_filter(rosbag2_py.StorageFilter(topics=list(types))); t = []; wv = []
+            types = {t.name: get_message(t.type) for t in reader.get_all_topics_and_types() if t.name in (WRENCH_TOPIC, WRIST_TOPIC)}
+            reader.set_filter(rosbag2_py.StorageFilter(topics=list(types))); t = []; wv = []; tw = []; ws = []
             while reader.has_next():
-                topic, data, t_ns = reader.read_next(); m = deserialize_message(data, types[topic]); w = m.wrench
-                t.append(t_ns * 1e-9); wv.append((w.force.x, w.force.y, w.force.z, w.torque.x, w.torque.y, w.torque.z))
-            cache[bag] = (np.array(t), np.array(wv))
-        t, wv = cache[bag]
+                topic, data, t_ns = reader.read_next(); m = deserialize_message(data, types[topic])
+                if topic == WRENCH_TOPIC:
+                    w = m.wrench; t.append(t_ns * 1e-9); wv.append((w.force.x, w.force.y, w.force.z, w.torque.x, w.torque.y, w.torque.z))
+                else:
+                    a = hw.wrist_state_arrays(m); tw.append(t_ns * 1e-9); ws.append(np.concatenate([a[k] for k, _ in WRIST_COLS]))
+            cache[bag] = (np.array(t), np.array(wv), np.array(tw), np.array(ws))
+        t, wv, tw, ws = cache[bag]
         t0 = datetime.datetime.strptime(r['started_at'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=TZ).timestamp(); t1 = t0 + float(r['time_s']) + 2.0
         pre = (t >= t0 - 2) & (t < t0); win = (t >= t0) & (t <= t1)
         if not win.any() or not pre.any(): print(f'  trial {r["rollout"]}: no window in the bag', flush=True); continue
@@ -93,9 +103,13 @@ def rollouts_from_bags(src: pathlib.Path, dst: pathlib.Path):
         cols = {k: np.interp(grid, tt, wv[win, i]) for i, k in enumerate(['fx', 'fy', 'fz', 'tx', 'ty', 'tz'])}
         fz = np.interp(grid, tt, np.linalg.norm(wv[win, :3] - zero, axis=1))
         code = (r.get('failure_code') or '').split(',')[0].strip().replace(' ', '_'); tag = f"trial_{int(r['rollout']):02d}_{r['outcome']}{('_' + code) if code and r['outcome'] != 'success' else ''}"
+        has_wrist = len(tw) > 0
+        if has_wrist: wi = np.clip(np.searchsorted(tw, grid + t0, side='right') - 1, 0, len(tw) - 1)  # newest wrist sample at or before each grid instant
         with open(dst / 'per_trial' / f'{tag}.csv', 'w', newline='') as f:
-            wr = csv.writer(f); wr.writerow(['t_s', 'force_N_zeroed', 'fx', 'fy', 'fz', 'tx', 'ty', 'tz'])
-            for i, g in enumerate(grid): wr.writerow([round(g, 2), round(float(fz[i]), 3)] + [round(float(cols[k][i]), 3) for k in ['fx', 'fy', 'fz', 'tx', 'ty', 'tz']])
+            wr = csv.writer(f); wr.writerow(['t_s', 'force_N_zeroed', 'fx', 'fy', 'fz', 'tx', 'ty', 'tz'] + (WRIST_HDR if has_wrist else []))
+            for i, g in enumerate(grid):
+                wr.writerow([round(g, 2), round(float(fz[i]), 3)] + [round(float(cols[k][i]), 3) for k in ['fx', 'fy', 'fz', 'tx', 'ty', 'tz']]
+                            + (list(np.round(ws[wi[i]], 3)) if has_wrist else []))
         print(f'  {tag}: {tt[-1]:.0f} s, peak {fz.max():.1f} N', flush=True)
 
 
