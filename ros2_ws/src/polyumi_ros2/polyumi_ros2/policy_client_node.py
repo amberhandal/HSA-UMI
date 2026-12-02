@@ -39,6 +39,8 @@ import rclpy
 import rclpy.time
 import tf2_ros
 from geometry_msgs.msg import Pose, PoseArray, PoseStamped, WrenchStamped
+
+from polyumi_ros2.chunk_blend import blend_chunk
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
@@ -163,6 +165,13 @@ class PolicyClientNode(Node):
         # but does NOT publish target poses unless execute_motion is explicitly enabled.
         # Planning params (group, velocity scaling) live on the NUC bridge, not here.
         self.declare_parameter('execute_motion', False)
+        # Cross-fade this many of each new chunk's first waypoints from the previous chunk's path (chunk_blend.py),
+        # so a re-plan never steps the controller's reference. 0 = publish chunks as predicted.
+        self.declare_parameter('chunk_blend_steps', 0)
+        self.declare_parameter('chunk_blend_mode', 'rotation')  # rotation | position | both
+        self._chunk_blend = int(self.get_parameter('chunk_blend_steps').value)
+        self._chunk_blend_mode = str(self.get_parameter('chunk_blend_mode').value)
+        self._prev_chunk: tuple | None = None  # (due times [N], poses [N,7]) of the last published arm chunk
         # Viz-only preview: publish every commanded chunk as a PoseArray on
         # /polyumi/target_poses_preview regardless of execute_motion, so the motion can be seen in
         # Foxglove/RViz without the arm moving (the streaming controller subscribes only to the
@@ -1661,11 +1670,18 @@ class PolicyClientNode(Node):
                     f'Nothing is subscribed to {self._target_pub.topic_name}; the arm will not '
                     f'move. Needs: {CONSUMER_HINT}'
                 )
+            anchor = t_obs - Duration(seconds=self._latency_act)
+            arm_actions = np.asarray(arm_actions, dtype=float)
+            if self._chunk_blend > 0:
+                due = anchor.nanoseconds * 1e-9 + (n_stale_arm + np.arange(len(arm_actions))) * self._action_dt
+                if self._prev_chunk is not None and self._prev_chunk[0][-1] >= due[0]:
+                    arm_actions = blend_chunk(self._prev_chunk[0], self._prev_chunk[1], due, arm_actions, self._chunk_blend, self._chunk_blend_mode)
+                self._prev_chunk = (due, arm_actions[:, :7].copy())
             self._target_pub.publish(
                 [self._action_to_pose(action) for action in arm_actions],
                 dt=self._action_dt,
                 first_index=n_stale_arm,
-                stamp=(t_obs - Duration(seconds=self._latency_act)).to_msg(),
+                stamp=anchor.to_msg(),
             )
         if self._gripper_pub is not None and len(grip_actions):
             self._gripper_pub.publish(
