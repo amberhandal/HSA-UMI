@@ -628,6 +628,9 @@ class PolicyClientNode(Node):
         self.declare_parameter('start_pose_ref', [0.0] * 6)
         self.declare_parameter('start_pose_tol_mm', 15.0)
         self.declare_parameter('start_pose_tol_deg', 5.0)
+        # True: an episode outside the tolerance does not start (no /reset, no chunks) until the arm is homed within
+        # it; False: it starts with an error in the log, as before.
+        self.declare_parameter('start_pose_refuse', True)
         self._start_ref = np.asarray(self.get_parameter('start_pose_ref').value, dtype=float)
         self._pending_cv = threading.Condition()
         self._stopping = False
@@ -1100,6 +1103,8 @@ class PolicyClientNode(Node):
         # First full observation marks the episode start: tell the server the start pose once
         # (used for robot0_eef_rot_axis_angle_wrt_start). Retried on failure until it lands.
         if not self._episode_reset_done:
+            if not self._start_pose_ok(agent_pos):
+                return
             self._submit_reset(agent_pos)
 
         # Receding-horizon stride: only the every-steps_per_inference-th tick actually runs
@@ -1481,12 +1486,16 @@ class PolicyClientNode(Node):
         with self._pending_cv:
             self._pending_reset = agent_pos
             self._pending_cv.notify()
-        self._check_start_pose(agent_pos)
 
-    def _check_start_pose(self, agent_pos) -> None:
-        """Warn, loudly, when the episode starts away from the demos' start pose (start_pose_ref)."""
+    def _start_pose_ok(self, agent_pos) -> bool:
+        """
+        Whether the episode may start from `agent_pos`: within start_pose_tol of the demos' start (start_pose_ref).
+
+        Out of tolerance it logs an error (throttled: this runs every tick until the arm is homed) and, with
+        start_pose_refuse, returns False so no /reset is sent and no chunk published. No reference set: always True.
+        """
         if self._start_ref.shape != (6,) or not np.any(self._start_ref):
-            return
+            return True
         pos = np.asarray(agent_pos[:3], dtype=float)
         rot = Rotation.from_quat(np.asarray(agent_pos[3:7], dtype=float))
         d_mm = float(np.linalg.norm(pos - self._start_ref[:3]) * 1e3)
@@ -1496,9 +1505,13 @@ class PolicyClientNode(Node):
         msg = (f"episode start pose is {d_mm:.0f} mm / {d_deg:.1f} deg from the demos' start "
                f'(tolerance {tol_mm:.0f} mm / {tol_deg:.0f} deg)')
         if d_mm > tol_mm or d_deg > tol_deg:
+            if bool(self.get_parameter('start_pose_refuse').value):
+                self._warn_throttled(f'{msg}: NOT STARTING — home the arm (/polyumi/home); the episode then starts')
+                return False
             self.get_logger().error(f'{msg}: HOME THE ARM before this trial, or the policy starts out of distribution')
         else:
             self.get_logger().info(msg)
+        return True
 
     def _submit_inference(self, obs: Observation, t_obs: rclpy.time.Time) -> None:
         """
@@ -1700,7 +1713,10 @@ class PolicyClientNode(Node):
             if self._chunk_blend > 0:
                 due = anchor.nanoseconds * 1e-9 + (n_stale_arm + np.arange(len(arm_actions))) * self._action_dt
                 if self._prev_chunk is not None and self._prev_chunk[0][-1] >= due[0]:
-                    arm_actions = blend_chunk(self._prev_chunk[0], self._prev_chunk[1], due, arm_actions, self._chunk_blend, self._chunk_blend_mode)
+                    prev_due, prev_poses = self._prev_chunk
+                    arm_actions = blend_chunk(
+                        prev_due, prev_poses, due, arm_actions, self._chunk_blend, self._chunk_blend_mode
+                    )
                 self._prev_chunk = (due, arm_actions[:, :7].copy())
             self._target_pub.publish(
                 [self._action_to_pose(action) for action in arm_actions],

@@ -5,9 +5,11 @@
     base_frame: fr3_link0
     tcp_frame: hsa_tcp
     eef_frame: hsa_tcp
-    # The taught home (~/.ros/hsa_home_key_in_hole_wrist_home.yaml of 2026-11-24 15:04) as seen at hsa_tcp, measured
-    # over four homed trials (spread 0.5 deg, 4 mm): a trial that starts further from it than the tolerances was not
-    # homed and policy_client_node says so. Note the v2 demos started 7-11 deg from this home (two earlier homes).
+    # The taught home (~/.ros/hsa_home_key_in_hole_wrist_home.yaml of 2026-11-24 15:04) as seen at hsa_tcp. A trial
+    # that starts further from it than the tolerances is refused (start_pose_refuse) until the arm is homed: with the
+    # NUC's settle after the joint move (fr3_home_service), a home lands well inside 5 mm / 2 deg. Note the v2 demos
+    # started 7-11 deg from this home (two earlier homes); re-teach the home onto their start (start_pose_align).
     start_pose_ref: [0.4696, -0.4481, 0.3071, 1.2146, 0.8024, -0.9793]
-    start_pose_tol_mm: 15.0
-    start_pose_tol_deg: 5.0
+    start_pose_tol_mm: 5.0
+    start_pose_tol_deg: 2.0
+    start_pose_refuse: true
