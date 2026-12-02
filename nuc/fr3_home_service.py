@@ -42,7 +42,7 @@ from controller_manager_msgs.srv import SwitchController
 from geometry_msgs.msg import Transform
 from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes, RobotTrajectory
-from moveit_msgs.srv import GetMotionPlan
+from moveit_msgs.srv import GetMotionPlan, GetPositionFK
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -99,6 +99,10 @@ DEFAULT_BASE_FRAME = 'fr3_link0'
 DEFAULT_TCP_FRAME = 'polyumi_tcp'
 DEFAULT_TARGET_TOPIC = '/polyumi/target_poses_traj'
 DEFAULT_SETTLE_S = 2.0  # 0 turns the settle off
+# A pose file that holds joints only (version 1, or taught without TF) still gets a settle target: move_group's forward
+# kinematics of the taught joints for `fk_link` (the flange), composed with the fixed fk_link -> tcp_frame transform
+# from TF. The TCP frame itself is not in MoveIt's robot model for the HSA tools, which is why FK stops at the flange.
+DEFAULT_FK_LINK = 'fr3_link8'
 SETTLE_WAYPOINTS = 20
 SETTLE_LEAD_S = 0.1  # first waypoint this far in the future, so the controller never sees a past instant
 SETTLE_EXTRA_WAIT_S = 0.5  # after the last waypoint, before the residual is measured
@@ -129,6 +133,29 @@ def pose_offset(a: list[float], b: list[float]) -> tuple[float, float]:
     d_mm = 1e3 * math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
     dot = min(1.0, abs(sum(a[i] * b[i] for i in range(3, 7))))
     return d_mm, math.degrees(2.0 * math.acos(dot))
+
+
+def _qmul(a: list[float], b: list[float]) -> list[float]:
+    """Hamilton product of two [x y z w] quaternions."""
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+
+
+def _qrot(q: list[float], v: list[float]) -> list[float]:
+    """Rotate vector `v` by the [x y z w] quaternion `q`."""
+    return _qmul(_qmul(q, [v[0], v[1], v[2], 0.0]), [-q[0], -q[1], -q[2], q[3]])[:3]
+
+
+def compose_pose(a: list[float], b: list[float]) -> list[float]:
+    """Return the pose of frame C in A given A -> B (`a`) and B -> C (`b`), each [x y z qx qy qz qw]."""
+    p = _qrot(a[3:7], b[:3])
+    return [a[0] + p[0], a[1] + p[1], a[2] + p[2], *_qmul(a[3:7], b[3:7])]
 
 
 def _slerp(q0: list[float], q1: list[float], t: float) -> list[float]:
@@ -186,11 +213,13 @@ class Fr3HomeService(Node):
         self.declare_parameter('tcp_frame', DEFAULT_TCP_FRAME)
         self.declare_parameter('target_topic', DEFAULT_TARGET_TOPIC)
         self.declare_parameter('settle_s', DEFAULT_SETTLE_S)
+        self.declare_parameter('fk_link', DEFAULT_FK_LINK)
 
         self._group = self.get_parameter('planning_group').get_parameter_value().string_value
         self._base_frame = self.get_parameter('base_frame').get_parameter_value().string_value
         self._tcp_frame = self.get_parameter('tcp_frame').get_parameter_value().string_value
         self._settle_s = float(self.get_parameter('settle_s').value)
+        self._fk_link = self.get_parameter('fk_link').get_parameter_value().string_value
         #: The TCP pose (base frame, [x y z qx qy qz qw]) recorded at teach time, or None for a joints-only pose.
         self._home_tcp: list[float] | None = None
 
@@ -214,6 +243,7 @@ class Fr3HomeService(Node):
             MultiDOFJointTrajectory, self.get_parameter('target_topic').get_parameter_value().string_value, 10
         )
         self._joint_plan = self.create_client(GetMotionPlan, 'plan_kinematic_path', callback_group=self._cbgroup)
+        self._fk = self.create_client(GetPositionFK, 'compute_fk', callback_group=self._cbgroup)
         self._exec = ActionClient(self, ExecuteTrajectory, 'execute_trajectory', callback_group=self._cbgroup)
         self._switch = self.create_client(
             SwitchController, '/controller_manager/switch_controller', callback_group=self._cbgroup
@@ -292,6 +322,15 @@ class Fr3HomeService(Node):
             # Borrow the arm from the streaming controller if it holds it. Not conditional on
             # having seen it start: this bridge and the controller come up independently, and a
             # switch naming an inactive controller is a no-op, so asking is cheaper than tracking.
+            if self._home_tcp is None and self._settle_s > 0:
+                # Joints-only pose (an older file, or taught without TF): derive the settle target once, and keep it.
+                self._home_tcp = self._fk_tcp(home_joints)
+                if self._home_tcp is not None:
+                    self.get_logger().info(
+                        f'settle target from FK of the taught joints: {self._format_pose(self._home_tcp)}'
+                    )
+                    if self._home_pose_file is not None and self._home_pose_file.is_file():
+                        self._save_home_pose(home_joints, self._home_tcp, source='forward_kinematics')
             handed_over = self._switch_controllers(activate=MOVEIT_CONTROLLER, deactivate=SERVO_CONTROLLER)
             try:
                 trajectory = self._plan_to_joints(home_joints)
@@ -346,6 +385,48 @@ class Fr3HomeService(Node):
         t, q = tf.transform.translation, tf.transform.rotation
         return [t.x, t.y, t.z, q.x, q.y, q.z, q.w]
 
+    def _link_to_tcp(self) -> list[float] | None:
+        """Return the fixed fk_link -> tcp_frame transform [x y z qx qy qz qw] from TF, or None without it."""
+        try:
+            tf = self._tf_buffer.lookup_transform(
+                self._fk_link, self._tcp_frame, Time(), timeout=Duration(seconds=TF_TIMEOUT_S)
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().warn(f'no {self._fk_link} -> {self._tcp_frame} transform: {exc}')
+            return None
+        t, q = tf.transform.translation, tf.transform.rotation
+        return [t.x, t.y, t.z, q.x, q.y, q.z, q.w]
+
+    def _fk_tcp(self, joints: list[float]) -> list[float] | None:
+        """Return the TCP pose [x y z qx qy qz qw] in the base frame for `joints`, via move_group's FK, or None."""
+        if not self._fk.service_is_ready():
+            self.get_logger().warn('compute_fk is not available (move_group down?); homing will not settle.')
+            return None
+        req = GetPositionFK.Request()
+        req.header.frame_id = self._base_frame
+        req.fk_link_names = [self._fk_link]
+        req.robot_state.joint_state.name = list(HOME_JOINT_NAMES)
+        req.robot_state.joint_state.position = [float(v) for v in joints]
+        future = self._fk.call_async(req)
+        if not self._wait(future, PLAN_TIMEOUT_S):
+            self.get_logger().warn('compute_fk timed out; homing will not settle.')
+            return None
+        resp = future.result()
+        if resp is None or resp.error_code.val != MoveItErrorCodes.SUCCESS or not resp.pose_stamped:
+            code = None if resp is None else resp.error_code.val
+            self.get_logger().warn(f'compute_fk failed (error_code={code}); homing will not settle.')
+            return None
+        p = resp.pose_stamped[0].pose
+        o = p.orientation
+        link = [p.position.x, p.position.y, p.position.z, o.x, o.y, o.z, o.w]
+        offset = self._link_to_tcp()
+        return None if offset is None else compose_pose(link, offset)
+
+    @staticmethod
+    def _format_pose(pose) -> str:
+        """Render a [x y z qx qy qz qw] pose for a log line."""
+        return '[' + ', '.join(f'{v:.4f}' for v in pose) + ']'
+
     def _settle(self) -> str:
         """
         Stream the servo from where it stands to the taught TCP pose, then measure what is left.
@@ -356,7 +437,7 @@ class Fr3HomeService(Node):
         if self._settle_s <= 0:
             return 'settle off (settle_s = 0)'
         if self._home_tcp is None:
-            return 'no settle: the taught pose has no TCP pose (re-teach with /polyumi/set_home to record one)'
+            return 'no settle: no TCP pose for the taught joints (TF at teach time and compute_fk both unavailable)'
         start = self._tcp_pose_now()
         if start is None:
             return 'no settle: TF has no TCP pose'
@@ -522,7 +603,9 @@ class Fr3HomeService(Node):
                 )
         return joints
 
-    def _save_home_pose(self, positions: list[float], tcp_pose: list[float] | None = None) -> tuple[bool, str]:
+    def _save_home_pose(
+        self, positions: list[float], tcp_pose: list[float] | None = None, source: str = 'tf_at_teach_time'
+    ) -> tuple[bool, str]:
         """Persist the taught pose atomically; return (saved, why not)."""
         if self._home_pose_file is None:
             return False, 'home_pose_file is empty, so persistence is off'
@@ -536,6 +619,7 @@ class Fr3HomeService(Node):
             doc['base_frame'] = self._base_frame
             doc['tcp_frame'] = self._tcp_frame
             doc['tcp_pose'] = [float(v) for v in tcp_pose]  # x y z qx qy qz qw in base_frame
+            doc['tcp_pose_source'] = source
         header = (
             '# PolyUMI eval start pose, written by /polyumi/set_home (nuc/fr3_home_service.py).\n'
             '# /polyumi/home drives the arm here. Delete this file to fall back to the\n'

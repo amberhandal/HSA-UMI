@@ -117,7 +117,7 @@ def test_home_service_is_told_the_robots_tcp_frame(actions, robot, tcp_frame):
     """The settle after a home servos the robot's TCP frame, which the service cannot know on its own."""
     cmds = [_argv_text(a) for a in actions(robot) if isinstance(a, ExecuteProcess) and not isinstance(a, Node)]
     (home,) = [c for c in cmds if 'home_service' in c]
-    assert f'tcp_frame:={tcp_frame}' in home and 'base_frame:=' in home
+    assert f'tcp_frame:={tcp_frame}' in home and 'base_frame:=' in home and '_link8' in home
 
 
 def test_home_pose_file_argument_wins(actions):

@@ -795,3 +795,106 @@ def test_pose_offset_and_settle_trajectory_helpers():
     mid = traj.points[2].transforms[0].rotation
     mid_deg = mb.pose_offset([0, 0, 0, 0, 0, 0, 1], [0, 0, 0, mid.x, mid.y, mid.z, mid.w])[1]
     assert mid_deg == pytest.approx(5.0, abs=1e-3)
+
+
+# ----------------------------------------------------------------------
+# A joints-only pose still settles: the target comes from forward kinematics
+# ----------------------------------------------------------------------
+
+from geometry_msgs.msg import PoseStamped  # noqa: E402
+
+
+def _stub_fk(node, pose, ok=True):
+    """Make compute_fk answer `pose` ([x y z qx qy qz qw] of fk_link) for any joints; return the mock."""
+    node._fk.service_is_ready.return_value = True
+    resp = MagicMock()
+    resp.error_code.val = MoveItErrorCodes.SUCCESS if ok else MoveItErrorCodes.FAILURE
+    ps = PoseStamped()
+    ps.pose.position.x, ps.pose.position.y, ps.pose.position.z = pose[:3]
+    ps.pose.orientation.x, ps.pose.orientation.y, ps.pose.orientation.z, ps.pose.orientation.w = pose[3:]
+    resp.pose_stamped = [ps]
+    node._fk.call_async.return_value.result.return_value = resp
+    return node._fk.call_async
+
+
+def test_compose_pose_applies_the_offset_in_the_link_frame():
+    """A 90 deg yaw at the link turns an offset along its x into the base's y."""
+    link = [1.0, 2.0, 0.5, 0.0, 0.0, 0.70710678, 0.70710678]
+    tcp = mb.compose_pose(link, [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+    assert tcp == pytest.approx([1.0, 2.1, 0.5, 0.0, 0.0, 0.70710678, 0.70710678], abs=1e-6)
+    assert mb.compose_pose([0, 0, 0, 0, 0, 0, 1], link) == pytest.approx(link)
+
+
+def test_home_derives_the_settle_target_from_the_taught_joints(make_node, monkeypatch, tmp_path):
+    """
+    Settle a joints-only pose without re-teaching it.
+
+    A version 1 file, or one taught without TF: the first home asks move_group for the flange pose of those joints,
+    composes the fixed flange -> TCP transform, settles onto it, and writes the target back into the file.
+    """
+    _no_sleep(monkeypatch)
+    pose_file = tmp_path / 'joints_only.yaml'
+    pose_file.write_text(yaml.safe_dump({'version': 1, 'joint_names': mb.HOME_JOINT_NAMES, 'joint_positions': TAUGHT}))
+    node = make_node(home_pose_file=str(pose_file))
+    assert node._home_tcp is None
+    flange = [0.4, -0.4, 0.4, 0.0, 0.0, 0.0, 1.0]
+    call_async = _stub_fk(node, flange)
+    node._link_to_tcp = lambda: [0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0]  # the TCP 100 mm down the flange's z
+    _stub_plan_ok(node)
+    _capture_execute(node)
+    _stub_switch(node)
+    poses = iter([TCP_OFF, [0.4, -0.4, 0.5, 0.0, 0.0, 0.0, 1.0]])
+    node._tcp_pose_now = lambda: list(next(poses))
+    published = []
+    node._target_pub.publish = published.append
+
+    response = _home(node)
+
+    assert response.success and 'settled onto the taught TCP pose' in response.message
+    req = call_async.call_args[0][0]
+    assert list(req.robot_state.joint_state.name) == mb.HOME_JOINT_NAMES
+    assert list(req.robot_state.joint_state.position) == pytest.approx(TAUGHT)
+    assert req.fk_link_names == [mb.DEFAULT_FK_LINK] and req.header.frame_id == mb.DEFAULT_BASE_FRAME
+    assert node._home_tcp == pytest.approx([0.4, -0.4, 0.5, 0.0, 0.0, 0.0, 1.0])
+    (traj,) = published
+    last = traj.points[-1].transforms[0]
+    assert [last.translation.x, last.translation.y, last.translation.z] == pytest.approx([0.4, -0.4, 0.5])
+    doc = yaml.safe_load(pose_file.read_text())
+    assert doc['tcp_pose'] == pytest.approx([0.4, -0.4, 0.5, 0.0, 0.0, 0.0, 1.0])
+    assert doc['tcp_pose_source'] == 'forward_kinematics'
+    assert doc['joint_positions'] == pytest.approx(TAUGHT)
+
+
+def test_home_without_fk_still_homes_the_joints(make_node, monkeypatch):
+    """move_group's FK down, or failing: the joint move happens, the response says there was no settle."""
+    _no_sleep(monkeypatch)
+    node = make_node()
+    node._fk.service_is_ready.return_value = False
+    _stub_plan_ok(node)
+    _capture_execute(node)
+    _stub_switch(node)
+    published = []
+    node._target_pub.publish = published.append
+
+    response = _home(node)
+
+    assert response.success and published == [] and 'no settle' in response.message
+    assert node._home_tcp is None
+
+
+def test_fk_is_asked_once_and_the_taught_tf_pose_wins(make_node, monkeypatch):
+    """A pose taught with TF already has its target; FK is never consulted for it."""
+    _no_sleep(monkeypatch)
+    node = make_node()
+    _feed(node)
+    _tf(node, TCP_TAUGHT)
+    assert _set_home(node).success
+    call_async = _stub_fk(node, [9, 9, 9, 0, 0, 0, 1])
+    _stub_plan_ok(node)
+    _capture_execute(node)
+    _stub_switch(node)
+    node._target_pub.publish = lambda _m: None
+
+    assert _home(node).success
+
+    assert not call_async.called and node._home_tcp == pytest.approx(TCP_TAUGHT)
