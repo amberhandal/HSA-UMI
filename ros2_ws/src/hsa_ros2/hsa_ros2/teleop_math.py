@@ -35,7 +35,11 @@ SPACEMOUSE_TO_ROBOT = np.array(
     ]
 )
 
-OPERATOR_FACINGS = (*_OPERATOR_AXES, 'legacy')
+OPERATOR_FACINGS = (*_OPERATOR_AXES, 'legacy', 'key')
+
+# 'key': the operator looks down the key. map_spacemouse_axes returns the puck's own (right, forward, up) axes and
+# key_frame_axes turns them into the base frame each tick from the target's orientation.
+_DEVICE_AXES = '+y'  # right = x, forward = y, up = z: the puck's frame unchanged
 
 
 def map_spacemouse_axes(raw: np.ndarray, deadzone: float = 0.0, operator_facing: str = 'legacy') -> np.ndarray:
@@ -57,7 +61,8 @@ def map_spacemouse_axes(raw: np.ndarray, deadzone: float = 0.0, operator_facing:
         out[3:] = SPACEMOUSE_TO_ROBOT @ raw[3:]
         return out
     try:
-        right, forward, up = (np.asarray(v) for v in _OPERATOR_AXES[operator_facing])
+        facing = _DEVICE_AXES if operator_facing == 'key' else operator_facing
+        right, forward, up = (np.asarray(v) for v in _OPERATOR_AXES[facing])
     except KeyError:
         raise ValueError(f'operator_facing must be one of {OPERATOR_FACINGS}, not {operator_facing!r}') from None
     x, y, z, roll, pitch, yaw = raw
@@ -65,6 +70,51 @@ def map_spacemouse_axes(raw: np.ndarray, deadzone: float = 0.0, operator_facing:
     # Rotation rates about the operator's axes: tilt about right, tilt about forward, twist about up.
     out[3:] = (-pitch) * right + roll * forward + (-yaw) * up
     return out
+
+
+def key_frame_axes(axes: np.ndarray, target_rotvec: np.ndarray, fallback_facing: str = '-x') -> np.ndarray:
+    """
+    Re-express puck axes from ``map_spacemouse_axes(..., 'key')`` as seen looking down the key.
+
+    forward = the tool's z axis (the key, flange to tip) flattened onto the horizontal plane, so pushing the puck
+    away slides the key toward the hole and pulling it back withdraws it, at constant height; up = base z;
+    right = forward x up, the right of the image from a camera above the key. The twist stays about base z
+    in the vector, and tool_twist spins the key about its own axis as before. With the key within ~12 deg
+    of vertical the flattened axis is undefined: the ``fallback_facing`` fixed mapping is used instead.
+
+    :param axes: ``[vx, vy, vz, wx, wy, wz]`` in the puck's (right, forward, up) frame.
+    :param target_rotvec: the commanded tool orientation, a base-frame rotation vector.
+    """
+    axes = np.asarray(axes, dtype=np.float64)
+    up = np.array([0.0, 0.0, 1.0])
+    key = st.Rotation.from_rotvec(target_rotvec).apply([0.0, 0.0, 1.0])
+    flat = np.array([key[0], key[1], 0.0])
+    n = float(np.linalg.norm(flat))
+    if n < 0.2:
+        right, forward, up = (np.asarray(v) for v in _OPERATOR_AXES[fallback_facing])
+    else:
+        forward = flat / n
+        right = np.cross(forward, up)
+    frame = np.column_stack([right, forward, up])  # puck frame -> base frame
+    out = np.empty(6)
+    out[:3] = frame @ axes[:3]
+    out[3:] = frame @ axes[3:]
+    return out
+
+
+def swing_rate(raw_roll: float, deadzone: float, sign: float = 1.0) -> float:
+    """
+    Turn the puck's left/right tilt into a swing rate about base z for ``integrate_target(swing=...)``.
+
+    Tilts below ``deadzone`` are dropped and the rest rescaled to [0, 1], so the small tilt a sideways slide
+    brings with it does not turn the key. With ``sign`` +1 a tilt to the right (positive roll from
+    ``map_spacemouse_axes(..., 'key')``, index 4) swings the key's heading to the operator's right, i.e.
+    clockwise seen from above (a negative rate).
+    """
+    mag = abs(float(raw_roll))
+    if mag <= deadzone:
+        return 0.0
+    return -float(np.sign(raw_roll)) * sign * min(1.0, (mag - deadzone) / max(1e-9, 1.0 - deadzone))
 
 
 def integrate_target(
@@ -78,6 +128,7 @@ def integrate_target(
     z_enabled: bool,
     rotation_style: str = 'base',
     twist_sign: float = 1.0,
+    swing: float = 0.0,
 ) -> np.ndarray:
     """
     Advance the commanded target pose by one control tick.
@@ -94,6 +145,9 @@ def integrate_target(
     :param target: current ``[x, y, z, rx, ry, rz]`` target.
     :param axes: output of :func:`map_spacemouse_axes`.
     :param twist_sign: +1 or -1, flips the direction the knob's twist spins the tool.
+    :param swing: tool_twist only: rate in [-1, 1] (of ``max_rot_speed``) to turn the tool about the base z axis
+        through the TCP, composed on the left so the key's heading changes and its tip stays put
+        (see :func:`swing_rate`). Positive = counter-clockwise seen from above.
     :returns: the new target (a new array; the input is not modified).
     """
     target = np.asarray(target, dtype=np.float64).copy()
@@ -105,7 +159,8 @@ def integrate_target(
         target[:3] += dpos
         spin = st.Rotation.from_rotvec([0.0, 0.0, twist_sign * drot[2]])
         # Compose ON THE RIGHT: rotate about the tool's own z axis, wherever it points.
-        target[3:] = (st.Rotation.from_rotvec(target[3:]) * spin).as_rotvec()
+        heading = st.Rotation.from_rotvec([0.0, 0.0, swing * (max_rot_speed / hz)])
+        target[3:] = (heading * st.Rotation.from_rotvec(target[3:]) * spin).as_rotvec()
         return target
     if rotation_style not in ('base', 'tool_twist'):
         raise ValueError(f"rotation_style must be 'base' or 'tool_twist', not {rotation_style!r}")

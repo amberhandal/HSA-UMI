@@ -15,6 +15,8 @@ from hsa_ros2.teleop_math import (
     clamp_workspace,
     fake_sine_axes,
     integrate_target,
+    key_frame_axes,
+    swing_rate,
     map_spacemouse_axes,
     pose6_to_quat,
     quat_to_rotvec,
@@ -182,3 +184,69 @@ def test_operator_facing_plus_x_and_bad_value():
     assert np.allclose(map_spacemouse_axes([1, 0, 0, 0, 0, 0], operator_facing='+x')[:3], [0, -1, 0])
     with pytest.raises(ValueError):
         map_spacemouse_axes(np.zeros(6), operator_facing='north')
+
+
+def _key_pointing(direction):
+    """A tool orientation whose z axis (the key) points along ``direction`` (base frame)."""
+    z = np.asarray(direction, dtype=float) / np.linalg.norm(direction)
+    rot, _ = st.Rotation.align_vectors([z], [[0.0, 0.0, 1.0]])
+    return rot.as_rotvec()
+
+
+def test_key_frame_push_slides_along_the_key_and_up_stays_world_z():
+    # Key level along -y (toward a door on the robot's right), tilted 20 deg down: push stays level.
+    key = np.array([0.0, -np.cos(np.radians(20)), -np.sin(np.radians(20))])
+    rv = _key_pointing(key)
+    raw_push = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    out = key_frame_axes(map_spacemouse_axes(raw_push, operator_facing='key'), rv)
+    np.testing.assert_allclose(out[:3], [0.0, -1.0, 0.0], atol=1e-9)
+    out = key_frame_axes(map_spacemouse_axes([0.0, 0.0, 1.0, 0, 0, 0], operator_facing='key'), rv)
+    np.testing.assert_allclose(out[:3], [0.0, 0.0, 1.0], atol=1e-9)
+    # right = forward x up: looking along -y with z up, right is -x
+    out = key_frame_axes(map_spacemouse_axes([1.0, 0.0, 0.0, 0, 0, 0], operator_facing='key'), rv)
+    np.testing.assert_allclose(out[:3], [-1.0, 0.0, 0.0], atol=1e-9)
+
+
+def test_key_frame_twist_matches_the_fixed_facing_and_spins_the_key():
+    rv = _key_pointing([1.0, 0.0, 0.0])
+    raw = [0.0, 0.0, 0.0, 0.0, 0.0, 0.7]
+    keyed = key_frame_axes(map_spacemouse_axes(raw, operator_facing='key'), rv)
+    fixed = map_spacemouse_axes(raw, operator_facing='-x')
+    assert keyed[5] == pytest.approx(fixed[5])
+    target = np.r_[0.5, 0.0, 0.3, rv]
+    new = integrate_target(target, keyed, max_pos_speed=0.1, max_rot_speed=0.5, hz=50.0, rotation_mode=False,
+                           z_enabled=True, rotation_style='tool_twist')
+    np.testing.assert_allclose(new[:3], target[:3])
+    z_before = st.Rotation.from_rotvec(rv).apply([0, 0, 1])
+    np.testing.assert_allclose(st.Rotation.from_rotvec(new[3:]).apply([0, 0, 1]), z_before, atol=1e-9)
+
+
+def test_key_frame_falls_back_when_the_key_points_down():
+    rv = _key_pointing([0.0, 0.05, -1.0])
+    raw = [0.3, 0.5, 0.2, 0.0, 0.0, 0.0]
+    out = key_frame_axes(map_spacemouse_axes(raw, operator_facing='key'), rv)
+    np.testing.assert_allclose(out, map_spacemouse_axes(raw, operator_facing='-x'), atol=1e-9)
+
+
+def test_swing_rate_deadzone_and_direction():
+    assert swing_rate(0.2, 0.3) == 0.0
+    assert swing_rate(-0.3, 0.3) == 0.0
+    assert swing_rate(1.0, 0.3) == pytest.approx(-1.0)  # tilt right -> clockwise from above
+    assert swing_rate(-0.65, 0.3) == pytest.approx(0.5)
+    assert swing_rate(1.0, 0.3, sign=-1.0) == pytest.approx(1.0)
+
+
+def test_swing_turns_the_key_heading_about_world_z_and_keeps_the_tip():
+    rv = _key_pointing([1.0, 0.0, 0.0])
+    target = np.r_[0.5, 0.0, 0.3, rv]
+    hz, w = 50.0, 0.5
+    new = target
+    for _ in range(50):  # 1 s at full swing, positive = counter-clockwise from above
+        new = integrate_target(new, np.zeros(6), max_pos_speed=0.1, max_rot_speed=w, hz=hz, rotation_mode=False,
+                               z_enabled=True, rotation_style='tool_twist', swing=1.0)
+    np.testing.assert_allclose(new[:3], target[:3])
+    key = st.Rotation.from_rotvec(new[3:]).apply([0, 0, 1])
+    np.testing.assert_allclose(key, [np.cos(w), np.sin(w), 0.0], atol=1e-9)
+    # the push direction follows the new heading
+    out = key_frame_axes(map_spacemouse_axes([0.0, 1.0, 0.0, 0, 0, 0], operator_facing='key'), new[3:])
+    np.testing.assert_allclose(out[:3], [np.cos(w), np.sin(w), 0.0], atol=1e-9)
