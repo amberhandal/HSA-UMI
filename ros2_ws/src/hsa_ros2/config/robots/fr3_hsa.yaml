@@ -5,3 +5,9 @@
     base_frame: fr3_link0
     tcp_frame: hsa_tcp
     eef_frame: hsa_tcp
+    # The taught home (~/.ros/hsa_home_key_in_hole_wrist_home.yaml of 2026-11-24 15:04) as seen at hsa_tcp, measured
+    # over four homed trials (spread 0.5 deg, 4 mm): a trial that starts further from it than the tolerances was not
+    # homed and policy_client_node says so. Note the v2 demos started 7-11 deg from this home (two earlier homes).
+    start_pose_ref: [0.4696, -0.4481, 0.3071, 1.2146, 0.8024, -0.9793]
+    start_pose_tol_mm: 15.0
+    start_pose_tol_deg: 5.0

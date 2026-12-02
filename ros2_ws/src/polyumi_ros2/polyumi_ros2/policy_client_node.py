@@ -622,6 +622,13 @@ class PolicyClientNode(Node):
         # late makes every wrt_start pose in the episode wrong, where a late inference tick just
         # runs open-loop one tick longer.
         self._pending_reset: np.ndarray | None = None
+        # The demos' start pose (base frame: xyz m + rotation vector rad) and how far from it an episode may start.
+        # The policy observes its orientation relative to the episode start, so a trial begun off the taught home
+        # is out of distribution before it moves. All zeros = no check.
+        self.declare_parameter('start_pose_ref', [0.0] * 6)
+        self.declare_parameter('start_pose_tol_mm', 15.0)
+        self.declare_parameter('start_pose_tol_deg', 5.0)
+        self._start_ref = np.asarray(self.get_parameter('start_pose_ref').value, dtype=float)
         self._pending_cv = threading.Condition()
         self._stopping = False
         self._infer_thread = threading.Thread(target=self._inference_worker, name='policy_infer', daemon=True)
@@ -1474,6 +1481,24 @@ class PolicyClientNode(Node):
         with self._pending_cv:
             self._pending_reset = agent_pos
             self._pending_cv.notify()
+        self._check_start_pose(agent_pos)
+
+    def _check_start_pose(self, agent_pos) -> None:
+        """Warn, loudly, when the episode starts away from the demos' start pose (start_pose_ref)."""
+        if self._start_ref.shape != (6,) or not np.any(self._start_ref):
+            return
+        pos = np.asarray(agent_pos[:3], dtype=float)
+        rot = Rotation.from_quat(np.asarray(agent_pos[3:7], dtype=float))
+        d_mm = float(np.linalg.norm(pos - self._start_ref[:3]) * 1e3)
+        d_deg = float(np.degrees(np.linalg.norm((Rotation.from_rotvec(self._start_ref[3:]).inv() * rot).as_rotvec())))
+        tol_mm = float(self.get_parameter('start_pose_tol_mm').value)
+        tol_deg = float(self.get_parameter('start_pose_tol_deg').value)
+        msg = (f"episode start pose is {d_mm:.0f} mm / {d_deg:.1f} deg from the demos' start "
+               f'(tolerance {tol_mm:.0f} mm / {tol_deg:.0f} deg)')
+        if d_mm > tol_mm or d_deg > tol_deg:
+            self.get_logger().error(f'{msg}: HOME THE ARM before this trial, or the policy starts out of distribution')
+        else:
+            self.get_logger().info(msg)
 
     def _submit_inference(self, obs: Observation, t_obs: rclpy.time.Time) -> None:
         """
