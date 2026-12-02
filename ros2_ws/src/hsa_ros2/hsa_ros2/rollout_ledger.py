@@ -5,10 +5,13 @@ The evaluation ledger for policy rollouts: one CSV row per trial, keyed in from 
         -p checkpoint:=ep025 -p condition:=wrist_extended
 
 The rollout counterpart of the demo recorder's s/f keys. A trial's clock starts when the policy client's
-first chunk reaches /polyumi/target_poses_traj (the moment the arm is told to move) and stops at the key:
+first chunk reaches /polyumi/target_poses_traj (the moment the arm is told to move) and stops at the key;
+pauses in the chunk stream longer than idle_gap_s (a slow server, a dropped tunnel) count as stall_s but do
+not restart the clock, so time_s is always first chunk to key:
 
     s  success                    f  failure, then a code (miss, jam, timeout, ...)
     p  placement for the trials that follow: id dx_mm dy_mm dtheta_deg
+    c  clear the clock (a trial aborted without s/f: the next chunk starts a fresh one)
     u  undo the last row          q  quit
 
 After s or f the depth, HSA hours and a note are asked on one line each (Enter leaves them empty). Rows
@@ -65,8 +68,9 @@ COLUMNS = (
     'plate_rest_z_mm',
     'plate_rest_rot_deg',
     'plate_rest_ok',
+    'stall_s',
 )
-#: A gap this long without a chunk, then a chunk, is a new trial (a relaunched client).
+#: A pause in the chunk stream this long shows as STALLED and is added to the row's stall_s.
 DEFAULT_IDLE_GAP_S = 3.0
 #: Plate pose at the episode starts of data/key_in_hole/wrist/v1 (102 demos, measured 2026-10-29): mean and
 #: two standard deviations of robot0_plate_pos (mm) and of its rotation angle (deg).
@@ -110,32 +114,47 @@ class TrialClock:
     """
     When the current trial started, from the chunk stream.
 
-    The first chunk after ``idle_gap_s`` of silence (or ever) starts a trial; chunks inside the gap
-    continue it. ``mark`` closes it (the s/f key), so the next chunk starts a new one.
+    The first chunk after ``mark`` (or ever) starts a trial and every later chunk continues it, however
+    long the pause: a pause over ``idle_gap_s`` is a stall (the server timing out, the tunnel dropping),
+    shown live and summed into ``stall_s``, not a new trial. ``mark`` closes the trial (the s/f key) and
+    ``clear`` discards it (the c key, for a trial aborted without a row).
     """
 
     idle_gap_s: float = DEFAULT_IDLE_GAP_S
     start: float | None = None
     last_chunk: float | None = None
     chunks: int = 0
+    stall_s: float = 0.0
+    stalls: int = 0
 
     def on_chunk(self, t: float) -> bool:
         """Account for a chunk at ``t``; True when it started a trial."""
-        started = self.start is None or (self.last_chunk is not None and t - self.last_chunk > self.idle_gap_s)
+        started = self.start is None
         if started:
             self.start = t
             self.chunks = 0
+            self.stall_s = 0.0
+            self.stalls = 0
+        elif self.last_chunk is not None and t - self.last_chunk > self.idle_gap_s:
+            self.stall_s += t - self.last_chunk
+            self.stalls += 1
         self.last_chunk = t
         self.chunks += 1
         return started
 
     def mark(self, t: float) -> float:
-        """Close the trial at ``t`` and return its duration (0 when no chunk started one)."""
+        """Close the trial at ``t`` and return its duration, first chunk to ``t`` (0 when no chunk started one)."""
         elapsed = 0.0 if self.start is None else max(0.0, t - self.start)
+        self.clear()
+        return elapsed
+
+    def clear(self) -> None:
+        """Forget the current trial: the next chunk starts a fresh one."""
         self.start = None
         self.last_chunk = None
         self.chunks = 0
-        return elapsed
+        self.stall_s = 0.0
+        self.stalls = 0
 
     def state(self, now: float) -> str:
         """``waiting`` (no chunk yet), ``running`` (chunks flowing) or ``stalled`` (chunks stopped)."""
@@ -277,6 +296,7 @@ def make_row(
     bag: str = '',
     started_at: str = '',
     rest: dict | None = None,
+    stall_s: float = 0.0,
 ) -> dict:
     """One ledger row in ``COLUMNS`` order."""
     return {
@@ -296,6 +316,7 @@ def make_row(
         'bag': bag,
         'started_at': started_at,
         **(rest or {}),
+        'stall_s': f'{stall_s:.1f}',
     }
 
 
@@ -306,6 +327,8 @@ def status_line(rollout: int, clock: TrialClock, live: Live, now: float) -> str:
         when = 'waiting for the first chunk'
     else:
         when = f'{state.upper()} {now - clock.start:5.1f} s  {clock.chunks} chunks'
+        if clock.stalls:
+            when += f'  (stalled {clock.stall_s:.0f} s in {clock.stalls})'
     force = 'F  --' if live.force is None else f'F {float(np.linalg.norm(live.force[:3])):4.1f} N'
     plate = 'plate  --' if live.plate_z_m is None else f'plate {live.plate_z_m * 1e3:+.1f} mm'
     if live.rest:
@@ -315,7 +338,7 @@ def status_line(rollout: int, clock: TrialClock, live: Live, now: float) -> str:
         r = live.last_row
         code = f' {r["failure_code"]}' if r.get('failure_code') else ''
         last = f'  | last #{r["rollout"]} {r["outcome"]}{code} {r["time_s"]} s'
-    return f'#{rollout} {live.placement.label()}  {when}  {force}  {plate}{last}  [s f p u q]'
+    return f'#{rollout} {live.placement.label()}  {when}  {force}  {plate}{last}  [s f p c u q]'
 
 
 # ---------------------------------------------------------------------------------- the terminal
@@ -434,6 +457,7 @@ class RolloutLedger(Node):
     def record(self, keys: Keys, outcome: str) -> dict:
         """Close the trial as ``outcome`` and append its row (asking for the free-text columns)."""
         with self.lock:
+            stall_s = self.clock.stall_s
             time_s = self.clock.mark(time.time())
             started_at = self.started_at
             rest = rest_columns(self.trial_rest, self.rest_check)
@@ -456,6 +480,7 @@ class RolloutLedger(Node):
             condition=self.condition,
             bag=newest_bag(self.bags_dir),
             started_at=started_at,
+            stall_s=stall_s,
             rest=rest,
         )
         append_row(self.ledger, row)
@@ -491,6 +516,13 @@ class RolloutLedger(Node):
                         self.live.placement = Placement.parse(text, self.live.placement)
                 except ValueError as e:
                     sys.stdout.write(f'  {e}\n')
+            elif k == 'c':
+                with self.lock:
+                    had = self.clock.start is not None
+                    self.clock.clear()
+                    self.trial_rest = None
+                msg = ('\n  clock cleared: the next chunk starts a new trial\n' if had else '\n  no trial running\n')
+                sys.stdout.write(msg)
             elif k == 'u':
                 gone = drop_last_row(self.ledger)
                 sys.stdout.write('\n  nothing to undo\n' if gone is None else f'\n  dropped row {gone["rollout"]}\n')

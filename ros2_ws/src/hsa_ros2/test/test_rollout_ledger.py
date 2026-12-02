@@ -5,17 +5,28 @@ import numpy as np
 from hsa_ros2 import rollout_ledger as rl
 
 
-def test_trial_clock_starts_on_the_first_chunk_after_a_gap():
-    """A chunk after idle_gap_s of silence starts a new trial; chunks inside the gap continue it."""
+def test_trial_clock_runs_from_the_first_chunk_to_the_mark_and_counts_stalls():
+    """A pause over idle_gap_s is a stall inside the trial, not a new trial; the time is first chunk to mark."""
     c = rl.TrialClock(idle_gap_s=3.0)
     assert c.state(0.0) == 'waiting'
     assert c.on_chunk(10.0) is True
     assert c.on_chunk(10.8) is False
     assert c.chunks == 2 and c.state(11.0) == 'running'
     assert c.state(15.0) == 'stalled'
-    assert c.on_chunk(20.0) is True and c.start == 20.0 and c.chunks == 1
-    assert abs(c.mark(28.5) - 8.5) < 1e-9
-    assert c.state(28.5) == 'waiting' and c.mark(30.0) == 0.0
+    assert c.on_chunk(20.0) is False and c.start == 10.0 and c.chunks == 3
+    assert abs(c.stall_s - 9.2) < 1e-9 and c.stalls == 1
+    assert c.on_chunk(20.5) is False and c.stalls == 1
+    assert abs(c.mark(28.5) - 18.5) < 1e-9
+    assert c.state(28.5) == 'waiting' and c.mark(30.0) == 0.0 and c.stall_s == 0.0
+
+
+def test_trial_clock_clear_discards_an_unmarked_trial():
+    """The c key after an aborted trial: the next chunk starts fresh instead of carrying the old start."""
+    c = rl.TrialClock(idle_gap_s=3.0)
+    c.on_chunk(10.0)
+    c.clear()
+    assert c.state(11.0) == 'waiting'
+    assert c.on_chunk(40.0) is True and c.start == 40.0 and c.stalls == 0
 
 
 def test_rows_round_trip_and_undo(tmp_path):
@@ -23,11 +34,12 @@ def test_rows_round_trip_and_undo(tmp_path):
     path = tmp_path / 'ledger.csv'
     assert rl.read_rows(path) == [] and rl.next_rollout([]) == 1
     p = rl.Placement.parse('P02 20 0 0')
-    rl.append_row(path, rl.make_row(1, p, 'success', 8.44, checkpoint='ep025', bag='r_01'))
+    rl.append_row(path, rl.make_row(1, p, 'success', 8.44, checkpoint='ep025', bag='r_01', stall_s=5.04))
     rl.append_row(path, rl.make_row(5, p, 'failure', 30.0, failure_code='jam'))
     rows = rl.read_rows(path)
     assert list(rows[0].keys()) == list(rl.COLUMNS)
     assert rows[0]['time_s'] == '8.4' and rows[0]['dx_mm'] == '20' and rows[0]['bag'] == 'r_01'
+    assert rows[0]['stall_s'] == '5.0' and rows[1]['stall_s'] == '0.0'
     assert rl.next_rollout(rows) == 6
     assert rl.drop_last_row(path)['failure_code'] == 'jam'
     assert rl.next_rollout(rl.read_rows(path)) == 2
@@ -75,7 +87,7 @@ def test_status_line():
     assert 'RUNNING   2.0 s  1 chunks' in line and 'F  5.0 N' in line and 'plate -12.1 mm' in line
     live.rest = 'REST OFF x-6.3'
     assert 'plate -12.1 mm  REST OFF x-6.3' in rl.status_line(3, c, live, 102.0)
-    assert line.endswith('| last #2 failure miss 30.0 s  [s f p u q]')
+    assert line.endswith('| last #2 failure miss 30.0 s  [s f p c u q]')
 
 
 def test_rest_check_names_the_axes_that_are_off():
