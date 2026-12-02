@@ -4,7 +4,7 @@
 #     ./rollout_session.sh ep025                                   # trials for checkpoint 'ep025' of data/key_in_hole/wrist_ee_cam/v1
 #     ./rollout_session.sh ep045 data/key_in_hole/wrist_ee_cam/v1  # another checkpoint / dataset folder
 #     WRIST=0 ./rollout_session.sh ep045                           # no wrist window, no wrist channels: data/key_in_hole/rigid_ee_cam/v1
-#     EXPOSURE=150 WHITE_BALANCE=5000 ./rollout_session.sh ep025   # EE camera settings: the demos' (sidecar camera0_settings)
+#     EXPOSURE=150 WHITE_BALANCE=5000 ./rollout_session.sh ep025   # override the EE camera settings (default: the demos' sidecar camera0_settings)
 #     SATURATION=70 BLUE_GAIN=1.3 ./rollout_session.sh ep025       # ...including saturation and blue gain
 #     CAMERA=realsense ./rollout_session.sh ep030                  # a RealSense checkpoint: data/key_in_hole/wrist/v1 (rigid/v1)
 #     ARDUCAM=0 ./rollout_session.sh noarducam_ep025               # task=hsa_umi_wrist_no_arducam: wrist state only, no baseplate camera
@@ -61,12 +61,9 @@ ARDUCAM="${ARDUCAM:-1}"
 # The baseplate Arducam OV9281 by its stable path: /dev/videoN moves whenever another camera enumerates first.
 WRIST_CAM="${WRIST_CAM:-/dev/v4l/by-id/usb-Arducam_Technology_Co.__Ltd._Arducam_OV9281_USB_Camera_UC762-video-index0}"
 CKPT_LABEL="${1:?usage: $0 <checkpoint label, e.g. ep025> [dataset dir]}"
-# camera0 must be the camera (and, for the EE camera, the exposure / white balance) the demos were recorded with.
+# camera0 must be the camera the demos were recorded with; its exposure / white balance / saturation / blue gain
+# default to the demos' own (the dataset's first sidecar, camera0_settings), see below EVAL.
 CAMERA="${CAMERA:-ee_cam}"
-EXPOSURE="${EXPOSURE:-100}"
-WHITE_BALANCE="${WHITE_BALANCE:-4600}"
-SATURATION="${SATURATION:-90}"          # 0-128, the camera's default 90
-BLUE_GAIN="${BLUE_GAIN:-1.0}"           # restamp_image multiplies the blue channel; >1 bluer than 2800 K reaches
 case "$CAMERA" in
   ee_cam) DEFAULT_WRIST_DATA=data/key_in_hole/wrist_ee_cam/v1; DEFAULT_RIGID_DATA=data/key_in_hole/rigid_ee_cam/v1 ;;
   realsense) DEFAULT_WRIST_DATA=data/key_in_hole/wrist/v1; DEFAULT_RIGID_DATA=data/key_in_hole/rigid/v1 ;;
@@ -78,13 +75,40 @@ if [ "$ROBOT" = fr3 ]; then
 fi
 if [ "$WRIST" = 1 ]; then
   DATA="${2:-$DEFAULT_WRIST_DATA}"
-  CONDITION="${CONDITION:-wrist_extended}"
 else
   DATA="${2:-$DEFAULT_RIGID_DATA}"
-  CONDITION="${CONDITION:-rigid}"
 fi
 DATA="${DATA%/}"
 EVAL="$DATA/eval/$CKPT_LABEL"
+# The ledger's condition column names what the wrist did during the trials. Default from the FR3 demo set the
+# checkpoint was trained on (the data folder's name); CONDITION= overrides, e.g. for a frozen-level run.
+if [ -z "${CONDITION:-}" ]; then
+  case "$WRIST:$(basename "$DATA")" in
+    1:v2) CONDITION=learned_level ;;            # scheduled demos: the policy's level is applied
+    1:stiff) CONDITION=wrist_stiff_0deg ;;      # fixed-stiff demos: the policy holds 0 deg
+    1:extended) CONDITION=wrist_soft_270deg ;;  # fixed-soft demos: the policy holds 270 deg
+    1:*) CONDITION=wrist_extended ;;
+    *) CONDITION=rigid ;;
+  esac
+fi
+# The EE camera's settings from the demos' sidecar (ee_cam exposure=60 white_balance=2800 saturation=90 blue_gain=1.1),
+# so a checkpoint is evaluated with the image it was trained on; EXPOSURE= etc. override, and the old defaults apply
+# when the dataset has no sidecar.
+SIDECAR="$(ls "$DATA"/episodes/episode_*.json 2>/dev/null | head -1)"
+S_EXP=""; S_WB=""; S_SAT=""; S_BG=""
+if [ -n "$SIDECAR" ]; then
+  read -r S_EXP S_WB S_SAT S_BG < <(python3 - "$SIDECAR" <<'PY'
+import json, re, sys
+d = dict(re.findall(r'(\w+)=([\d.]+)', json.load(open(sys.argv[1])).get('camera0_settings', '')))
+print(d.get('exposure', ''), d.get('white_balance', ''), d.get('saturation', ''), d.get('blue_gain', ''))
+PY
+)
+fi
+EXPOSURE="${EXPOSURE:-${S_EXP:-100}}"
+WHITE_BALANCE="${WHITE_BALANCE:-${S_WB:-4600}}"
+SATURATION="${SATURATION:-${S_SAT:-90}}"          # 0-128, the camera's default 90
+BLUE_GAIN="${BLUE_GAIN:-${S_BG:-1.0}}"            # restamp_image multiplies the blue channel
+CAMERA_FROM="$([ -n "$S_EXP" ] && echo "from the demos' sidecar" || echo "script defaults: no sidecar in $DATA")"
 INFERENCE_URL="${INFERENCE_URL:-http://lamb.mech.northwestern.edu:8002/predict_cartesian/}"
 # Defaults true because the line is only PRE-TYPED, never run, and the station has its own execute_arm flag.
 EXECUTE_MOTION="${EXECUTE_MOTION:-true}"
@@ -224,10 +248,15 @@ else
   tmux select-window -t "$SESSION:trial"; tmux select-pane -t "$P_HOME"
 fi
 
+mkdir -p "$EVAL" && {
+  echo "$(date '+%F %T') checkpoint=$CKPT_LABEL data=$DATA condition=$CONDITION server=$INFERENCE_URL camera=$CAMERA exposure=$EXPOSURE white_balance=$WHITE_BALANCE saturation=$SATURATION blue_gain=$BLUE_GAIN wrist=$WRIST arducam=$ARDUCAM apply=$APPLY teleop=$TELEOP scene=$SCENE facing=$FACING execute_motion=$EXECUTE_MOTION"
+} >> "$EVAL/session_settings.txt"
+
 cat <<EOF
 
 Session '$SESSION' is up: checkpoint $CKPT_LABEL, $EVAL ($DONE trials in the ledger), server $INFERENCE_URL.
-  camera0: $CAMERA$([ "$CAMERA" = ee_cam ] && echo " exposure=$EXPOSURE white_balance=$WHITE_BALANCE saturation=$SATURATION blue_gain=$BLUE_GAIN") (must match the demos' sidecar camera0_settings)
+  camera0: $CAMERA$([ "$CAMERA" = ee_cam ] && echo " exposure=$EXPOSURE white_balance=$WHITE_BALANCE saturation=$SATURATION blue_gain=$BLUE_GAIN") ($CAMERA_FROM)
+  ledger condition: $CONDITION (CONDITION= to override); settings of this launch appended to $EVAL/session_settings.txt
 $([ "$WRIST" = 1 ] && echo "  wrist:   wrist stack: Enter (sudo password) | joint gui: Enter -> Enable, set the start level, then Publishing OFF (on = fights the applier: buzzing) | topics: Enter")
   trial:   policy client: Enter per trial (execute_motion:=$EXECUTE_MOTION on the line) | trial bag: Enter per trial | home: Enter (MOVES THE ARM)
   ledger:  rollout_ledger running: s success, f failure, p placement, u undo, q quit | wrench throttle running | shell
