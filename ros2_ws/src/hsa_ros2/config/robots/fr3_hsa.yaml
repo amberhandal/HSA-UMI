@@ -5,11 +5,12 @@
     base_frame: fr3_link0
     tcp_frame: hsa_tcp
     eef_frame: hsa_tcp
-    # The taught home (~/.ros/hsa_home_key_in_hole_wrist_home.yaml of 2026-11-24 15:04) as seen at hsa_tcp. A trial
-    # that starts further from it than the tolerances is refused (start_pose_refuse) until the arm is homed: with the
-    # NUC's settle after the joint move (fr3_home_service), a home lands well inside 5 mm / 2 deg. Note the v2 demos
-    # started 7-11 deg from this home (two earlier homes); re-teach the home onto their start (start_pose_align).
-    start_pose_ref: [0.4696, -0.4481, 0.3071, 1.2146, 0.8024, -0.9793]
+    # The taught home (~/.ros/hsa_home_key_in_hole_wrist_home.yaml, taught 2026-12-02 11:23, its tcp_pose as a rotation
+    # vector) as seen at hsa_tcp. A trial that starts further from it than the tolerances is refused (start_pose_refuse)
+    # until the arm is homed: with the NUC's settle after the joint move (fr3_home_service), a home lands well inside
+    # 5 mm / 2 deg. This home is 21 mm / 3 deg from the v2 demos' median start; re-teach after any set_home and copy the
+    # new file's tcp_pose here (quaternion -> rotation vector).
+    start_pose_ref: [0.4680, -0.4653, 0.3000, 1.3224, 0.7703, -0.7500]
     start_pose_tol_mm: 5.0
     start_pose_tol_deg: 2.0
     start_pose_refuse: true
