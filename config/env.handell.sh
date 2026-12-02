@@ -9,8 +9,8 @@
 # the route -- and the existing DHCP profile is named below so setup_franka_env.sh reuses it.
 # Measured 2026-09-28: 1 Gbit, 0.4 ms RTT to the station.
 #
-# HSA_ROBOT=fr3 (this laptop cabled to the CRB NUC instead): none of the station logic applies; the
-# defaults in setup_franka_env.sh are the NUC link's (enp0s31f6, 10.0.0.1, fr3-link, CycloneDDS).
+# HSA_ROBOT=fr3 (this laptop cabled to the FR3's NUC instead): the else branch below finds the NUC link's
+# interface; setup_franka_env.sh supplies the rest (10.0.0.1, CycloneDDS).
 if [ "${HSA_ROBOT:-fer}" = fer ]; then
   # The cable may be in the built-in port (enp0s31f6) or a USB adapter (enx...) and the address is a
   # lease, so both are read off the live routing table at source time rather than pinned.
@@ -33,6 +33,24 @@ if [ "${HSA_ROBOT:-fer}" = fer ]; then
   : "${CYCLONEDDS_CONFIG_FILE:=${_hsa_dds_dir}/cyclonedds_handell.xml}"
   echo "[env.handell] station link: ${FR3_IFACE} ${_hsa_self} (profile '${FR3_NM_PROFILE}'); DDS config ${CYCLONEDDS_CONFIG_FILE}"
   unset _hsa_route _hsa_iface _hsa_self _hsa_dds_dir
+else
+  # The NUC link (10.0.0.1 here, 10.0.0.2 the NUC) runs in the built-in port (profile fr3-link) or a USB adapter
+  # (fr3-link-usb): take the interface and its active profile from the route to the NUC, and pin CycloneDDS to it.
+  _hsa_route="$(ip -o route get 10.0.0.2 2>/dev/null)"
+  _hsa_iface="$(printf '%s' "$_hsa_route" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+  if [ -z "$_hsa_iface" ] || printf '%s' "$_hsa_route" | grep -q 'via'; then
+    echo "[env.handell] WARNING: no direct route to the NUC (10.0.0.2) -- cable in, fr3-link(-usb) up? Falling back to enp0s31f6." >&2
+    _hsa_iface=enp0s31f6
+  fi
+  : "${FR3_IFACE:=$_hsa_iface}"
+  : "${FR3_NM_PROFILE:=$(nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null | awk -F: -v d="$FR3_IFACE" '$2==d{print $1; exit}')}"
+  : "${FR3_NM_PROFILE:=fr3-link}"
+  _hsa_dds_dir="${XDG_STATE_HOME:-$HOME/.local/state}/hsa"; mkdir -p "$_hsa_dds_dir"
+  sed -e "s/enp0s31f6/${FR3_IFACE}/" "${POLYUMI_ROOT}/ros2_ws/config/cyclonedds_laptop.xml" \
+    > "${_hsa_dds_dir}/cyclonedds_laptop.xml"
+  : "${CYCLONEDDS_CONFIG_FILE:=${_hsa_dds_dir}/cyclonedds_laptop.xml}"
+  echo "[env.handell] NUC link: ${FR3_IFACE} (profile '${FR3_NM_PROFILE}'); DDS config ${CYCLONEDDS_CONFIG_FILE}"
+  unset _hsa_route _hsa_iface _hsa_dds_dir
 fi
 # franka_description for Foxglove's URDF panel: this laptop has franka_ros2 v0.1.15 built here.
 : "${FRANKA_DESCRIPTION_WS:=${HOME}/ws/franka/install}"

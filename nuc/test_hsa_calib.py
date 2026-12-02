@@ -114,12 +114,12 @@ def test_bare_flange_preset_puts_the_tcp_on_the_flange_with_no_payload(monkeypat
         importlib.reload(hsa_calib)
 
 
-def test_payload_is_the_base_plate_plus_the_weighed_wrist_with_key():
-    """Base plate 3 oz + the ODrive wrist with the key weighed as one piece (933 g), nothing counted twice."""
-    assert [p.name for p in hsa_calib.PAYLOAD_PARTS] == ['base plate', 'HSA wrist + key']
+def test_payload_is_the_base_plate_plus_the_wrist_with_key_and_camera():
+    """Base plate 3 oz + the ODrive wrist with key, EE camera and cabling (1.345 kg, from the arm's resting wrench)."""
+    assert [p.name for p in hsa_calib.PAYLOAD_PARTS] == ['base plate', 'HSA wrist + key + camera']
     assert hsa_calib.BASE_PLATE.mass == pytest.approx(0.08505, abs=1e-5)
-    assert hsa_calib.HSA_WRIST.mass == pytest.approx(0.933)
-    assert hsa_calib.PAYLOAD_MASS == pytest.approx(0.933 + 3.0 * 0.028349523125)
+    assert hsa_calib.HSA_WRIST.mass == pytest.approx(1.345)
+    assert hsa_calib.PAYLOAD_MASS == pytest.approx(1.345 + 3.0 * 0.028349523125)
 
 
 def test_combined_com_lies_between_the_parts():
@@ -138,14 +138,16 @@ def test_combined_inertia_exceeds_each_part_about_its_own_com():
 
 
 def test_rigid_preset_carries_the_metal_plate_and_key_mount(monkeypatch):
-    """HSA_TOOL=rigid: 100 g metal base plate + 79 g key mount, no HSA wrist."""
+    """HSA_TOOL=rigid: 100 g metal base plate + 10 g key mount (key and EE camera on it), no HSA wrist."""
     import importlib
 
     monkeypatch.setenv('HSA_TOOL', 'rigid')
     rigid = importlib.reload(hsa_calib)
     try:
-        assert [p.name for p in rigid.PAYLOAD_PARTS] == ['metal base plate', 'rigid key mount']
-        assert rigid.PAYLOAD_MASS == pytest.approx(0.179)
+        assert [p.name for p in rigid.PAYLOAD_PARTS] == ['metal base plate', 'rigid key mount + key + EE camera']
+        assert rigid.PAYLOAD_MASS == pytest.approx(0.110)
+        # Flange face -> key tip: the plate plus the 90 mm mount.
+        assert rigid.RIGID_TCP_Z == pytest.approx(0.003 + 0.090)
         assert rigid.TCP_XYZ == (0.0, 0.0, rigid.RIGID_TCP_Z)
         assert all(v > 0 for v in rigid.payload_inertia_flange()[::4])
         assert 'tool=rigid' in rigid.describe()

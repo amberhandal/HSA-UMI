@@ -3,11 +3,12 @@
 #
 #     ./station_session.sh                  # deploy, then create (or re-attach to) tmux session 'station'
 #     SKIP_DEPLOY=1 ./station_session.sh    # ...without re-syncing and rebuilding on the station first
-#     HSA_TOOL=rigid ./station_session.sh   # another payload (default wrist = the HSA wrist with the key, 0.933 kg)
+#     HSA_TOOL=rigid ./station_session.sh   # another payload (default wrist = the HSA wrist with the key and EE camera, 1.43 kg)
 #     HOME_POSE=key_in_hole_rigid ./station_session.sh   # another taught home pose (default key_in_hole_<tool>)
+#     HSA_ROBOT=fr3 HSA_TOOL=rigid ./station_session.sh  # the FR3 on the NUhaptics NUC (ssh jailfranka, arm .19)
 #     ./station_session.sh --kill           # ^C every pane, then close the session
 #
-# Every pane is `ssh -t station` with station_env.sh sourced. Bringup is RUN (moves nothing);
+# Every pane is `ssh -t station` (fer) or `ssh -t jailfranka` (fr3) with station_env.sh sourced. Bringup is RUN (moves nothing);
 # the inference stack and the controller check are only PRE-TYPED: press Enter once bringup is up.
 # The station has no tmux, so the panes are plain ssh: a laptop sleep kills bringup with them.
 # Bringup output is tee'd to ~/.local/state/hsa/<robot>_bringup_<date>.log on the station.
@@ -20,7 +21,14 @@ TOOL="${HSA_TOOL:-wrist}"
 # One taught pose per tool: the wrist's TCP is longer than the rigid mount's, so the rigid pose does not fit.
 # Teach it once: hand-guide, then `ros2 service call /polyumi/set_home std_srvs/srv/Trigger "{}"` (record_session's home pane).
 HOME_POSE="${HOME_POSE:-key_in_hole_$TOOL}"
-STATION_SSH_HOST="${STATION_SSH_HOST:-station}"
+case "$ROBOT" in
+  fer) STATION_SSH_HOST="${STATION_SSH_HOST:-station}"; ROBOT_IP="${ROBOT_IP:-}"; STATION_DDS_XML="${STATION_DDS_XML:-}" ;;
+  # The FR3 on the NUhaptics NUC: arm at .19, not the profile's .20. The laptop link is in the USB adapters, so the
+  # NUC's CycloneDDS needs the config naming its adapter (STATION_DDS_XML= for the built-in port's default).
+  fr3) STATION_SSH_HOST="${STATION_SSH_HOST:-jailfranka}"; ROBOT_IP="${ROBOT_IP-192.168.51.19}"
+    STATION_DDS_XML="${STATION_DDS_XML-\$HOME/.ros/cyclonedds_hsa_usb.xml}" ;;
+  *) echo "error: HSA_ROBOT must be fer or fr3, not '$ROBOT'" >&2; exit 2 ;;
+esac
 STATION_REPO="${STATION_REPO:-~/HSA-UMI}"
 SHELL_SETTLE_S="${SHELL_SETTLE_S:-5}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,9 +65,13 @@ else
 fi
 
 LOG_DIR='"${XDG_STATE_HOME:-$HOME/.local/state}"/hsa'
-STATION_ENV="export HSA_ROBOT=$ROBOT HSA_TOOL=$TOOL; source $STATION_REPO/nuc/station_env.sh && cd $STATION_REPO"
-BRINGUP="mkdir -p $LOG_DIR && ros2 launch nuc/launch/bringup.launch.py robot:=$ROBOT 2>&1 | { trap '' INT; tee -a $LOG_DIR/${ROBOT}_bringup_\$(date +%F).log; }"
-INFERENCE="ros2 launch nuc/launch/inference.launch.py robot:=$ROBOT home_pose:=$HOME_POSE execute_arm:=true"
+DDS_EXPORT=""
+[ -n "$STATION_DDS_XML" ] && DDS_EXPORT=" HSA_CYCLONEDDS_XML=$STATION_DDS_XML"
+IP_ARG=""
+[ -n "$ROBOT_IP" ] && IP_ARG=" robot_ip:=$ROBOT_IP"
+STATION_ENV="export HSA_ROBOT=$ROBOT HSA_TOOL=$TOOL$DDS_EXPORT; source $STATION_REPO/nuc/station_env.sh && cd $STATION_REPO"
+BRINGUP="mkdir -p $LOG_DIR && ros2 launch nuc/launch/bringup.launch.py robot:=$ROBOT$IP_ARG 2>&1 | { trap '' INT; tee -a $LOG_DIR/${ROBOT}_bringup_\$(date +%F).log; }"
+INFERENCE="ros2 launch nuc/launch/inference.launch.py robot:=$ROBOT$IP_ARG home_pose:=$HOME_POSE execute_arm:=true"
 CHECK="ros2 control list_controllers"
 
 # Bringup on the left, inference top right, check bottom right. Panes are addressed by ID.
@@ -94,8 +106,8 @@ tmux select-pane -t "$P_BRINGUP"
 
 cat <<EOF
 
-Session '$SESSION' is up: robot:=$ROBOT, HSA_TOOL=$TOOL, home_pose:=$HOME_POSE.
-  1. bringup (left)      already running; check it prints the payload mass (rigid: 0.179 kg)
+Session '$SESSION' is up: robot:=$ROBOT on $STATION_SSH_HOST${ROBOT_IP:+ (arm $ROBOT_IP)}, HSA_TOOL=$TOOL, home_pose:=$HOME_POSE.
+  1. bringup (left)      already running; check it prints the payload mass (rigid: 0.110 kg)
   2. inference (top)     press Enter once bringup is up (execute_arm:=true)
   3. check (bottom)      press Enter: the impedance controller must be active
 

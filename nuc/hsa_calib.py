@@ -35,7 +35,7 @@ EE_FRAME = f'{ARM_ID}_hand_tcp'
 CALIBRATION_STATUS = {
     'bare': 'bare flange (HSA_TOOL=bare): TCP at the flange, no payload',
     'wrist': 'TCP z measured 2026-10-22 (key tip at 360 deg); payload CoM and extents ESTIMATE (nuc/hsa_calib.py)',
-    'rigid': 'ESTIMATE (unmeasured placeholders -- see nuc/hsa_calib.py)',
+    'rigid': 'TCP z and masses measured 2026-11-11; CoM and extents ESTIMATE',
 }[TOOL]
 
 # --------------------------------------------------------------------------------------------
@@ -45,7 +45,11 @@ CALIBRATION_STATUS = {
 # camera_tracking.md). Measured 2026-10-22 with a rule, +/- 2 mm. Re-measure if the key, its mount or the
 # extension angle changes.
 WRIST_TCP_Z = 0.236
-RIGID_TCP_Z = 0.150  # m, flange face -> key mount TCP. ESTIMATE: placeholder, measure and replace.
+# Rigid: the metal base plate on the flange, then the rigid key mount (carries the key and the EE camera). The mount
+# is 90 mm from the plate's top face to the key tip. Both measured 2026-11-11.
+METAL_PLATE_THICKNESS = 0.003  # m, measured 2026-11-11
+RIGID_MOUNT_LENGTH = 0.090  # m, measured 2026-11-11
+RIGID_TCP_Z = METAL_PLATE_THICKNESS + RIGID_MOUNT_LENGTH  # flange face -> key tip
 PLATE_HEIGHT_Z = {'wrist': WRIST_TCP_Z, 'rigid': RIGID_TCP_Z, 'bare': 0.0}[TOOL]
 
 TCP_XYZ = (0.0, 0.0, PLATE_HEIGHT_Z)
@@ -105,24 +109,28 @@ class PayloadPart(NamedTuple):
 BASE_PLATE_THICKNESS = 0.008  # m
 BASE_PLATE = PayloadPart('base plate', 3.0 * OZ, BASE_PLATE_THICKNESS / 2, (0.12, 0.12, BASE_PLATE_THICKNESS))
 
-#: The ODrive HSA wrist with the key mount and key, weighed as one piece 2026-10-21: 933 g, without the base
-#: plate (weighed separately, BASE_PLATE above). Its CoM is taken at mid-height, a uniform box from the base plate up
-#: to the moving plate. ESTIMATE for the height and the CoM; the motors sit low on the base, so the true CoM is
-#: probably below mid-height.
+#: The ODrive HSA wrist with the key mount, key, EE camera and cabling, without the base plate (BASE_PLATE above).
+#: Mass from the FR3's own resting wrench estimate 2026-11-23: with 1.018 kg declared the arm still reported 4.0 N
+#: along gravity it could not explain (14.4 N with no load declared), i.e. 0.41 kg more than the 933 g weighed
+#: 2026-10-21 before the camera and its cabling went on. Its CoM is taken at mid-height, a uniform box from the base
+#: plate up to the moving plate. ESTIMATE for the height and the CoM; the motors sit low on the base, so the true
+#: CoM is probably below mid-height.
 _WRIST_HEIGHT = PLATE_HEIGHT_Z - BASE_PLATE_THICKNESS
 HSA_WRIST = PayloadPart(
-    'HSA wrist + key', 0.933, BASE_PLATE_THICKNESS + _WRIST_HEIGHT / 2, (0.12, 0.12, max(_WRIST_HEIGHT, 0.01))
+    'HSA wrist + key + camera', 1.345, BASE_PLATE_THICKNESS + _WRIST_HEIGHT / 2, (0.12, 0.12, max(_WRIST_HEIGHT, 0.01))
 )
 
-#: Rigid setup: a metal base plate (always on for demos) and the rigid key attachment, weighed 2026-10-13.
-METAL_PLATE_THICKNESS = 0.006  # m. ESTIMATE.
+#: Rigid setup: the metal base plate (weighed 2026-10-13) and the rigid key mount with the key and the EE camera
+#: (weighed as one piece 2026-11-11).
 METAL_BASE_PLATE = PayloadPart(
     'metal base plate', 0.100, METAL_PLATE_THICKNESS / 2, (0.12, 0.12, METAL_PLATE_THICKNESS)
 )
-_MOUNT_LENGTH = max(RIGID_TCP_Z - METAL_PLATE_THICKNESS, 0.01)
 #: CoM at mid-length of the mount, a slender box along the flange axis. ESTIMATE.
 KEY_MOUNT = PayloadPart(
-    'rigid key mount', 0.079, METAL_PLATE_THICKNESS + _MOUNT_LENGTH / 2, (0.04, 0.04, _MOUNT_LENGTH)
+    'rigid key mount + key + EE camera',
+    0.010,
+    METAL_PLATE_THICKNESS + RIGID_MOUNT_LENGTH / 2,
+    (0.04, 0.04, RIGID_MOUNT_LENGTH),
 )
 
 PAYLOAD_PARTS: tuple[PayloadPart, ...] = {

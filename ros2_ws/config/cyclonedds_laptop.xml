@@ -17,10 +17,14 @@
         <NetworkInterface name="enp0s31f6" multicast="false" />
       </Interfaces>
       <AllowMulticast>false</AllowMulticast>
+      <!-- Only send to addresses on the pinned link: without this, a peer that advertises another of its
+           addresses (a laptop ros2 daemon started without this config advertised its Wi-Fi) gets routed to over
+           the Wi-Fi, and the sends fail noisily once that radio is off. -->
+      <DontRoute>true</DontRoute>
     </General>
     <Discovery>
       <ParticipantIndex>auto</ParticipantIndex>
-      <MaxAutoParticipantIndex>32</MaxAutoParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
       <Peers>
         <Peer address="10.0.0.1" />
         <Peer address="10.0.0.2" />
