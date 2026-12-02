@@ -10,6 +10,7 @@
 #     ARDUCAM=0 ./rollout_session.sh noarducam_ep025               # task=hsa_umi_wrist_no_arducam: wrist state only, no baseplate camera
 #     ARDUCAM=plate ./rollout_session.sh plate_ep030               # task=hsa_umi_wrist_plate: wrist state + plate pose, no camera image
 #     ARDUCAM=none ./rollout_session.sh v2f_ep025                 # task=hsa_umi_force on the wrist: nothing but tip camera + force sent; the wrist stack runs for the applier
+#     TELEOP=0 ./rollout_session.sh ep025                          # no reposition window (teleop + tip camera viewer); the client runs the camera
 #     ./rollout_session.sh --kill                                  # ^C every pane, then close the session
 #
 # Everything lands in <dataset>/eval/<checkpoint>/: ledger.csv (one row per trial), bags/r_NN (one bag per
@@ -112,11 +113,11 @@ if [ "$WRIST" = 1 ] && [ "$ARDUCAM" = 1 ]; then WRIST_FLAGS=" send_wrist:=true s
 elif [ "$WRIST" = 1 ] && [ "$ARDUCAM" = plate ]; then WRIST_FLAGS=" send_wrist:=true send_plate:=true"
 elif [ "$WRIST" = 1 ] && [ "$ARDUCAM" = none ]; then WRIST_FLAGS=""   # a tip-camera + force checkpoint (hsa_umi_force): the wrist runs for the applier only
 elif [ "$WRIST" = 1 ]; then WRIST_FLAGS=" send_wrist:=true"; fi
-# The client starts camera0 itself (camera:=true, the launch default), so no separate camera pane.
-# TELEOP=1: a 'reposition' window instead: the camera runs on its own (the client gets camera:=false), a collect_ui
-# viewer shows the tip camera + force the whole time, and a SpaceMouse teleop (pre-typed) moves the arm and the
-# wrist between trials. The teleop and the client both drive the arm: run the teleop ONLY while the client is stopped.
-TELEOP="${TELEOP:-0}"
+# TELEOP=1 (the default): a 'reposition' window: the camera runs on its own (the client gets camera:=false), a
+# collect_ui viewer shows the tip camera + force the whole time, and a SpaceMouse teleop (pre-typed, parked) moves the
+# arm and the wrist between trials. The teleop and the client both drive the arm: the client line parks the teleop
+# while the policy runs and releases it on ^C. TELEOP=0: no window; the client starts camera0 itself.
+TELEOP="${TELEOP:-1}"
 UI_SCALE="${UI_SCALE:-2}"
 VIEW_ROTATE="${VIEW_ROTATE:-$([ "$CAMERA" = ee_cam ] && echo 90 || echo 0)}"
 CAMERA_CMD="ros2 launch hsa_ros2 camera.launch.xml camera_type:=$CAMERA exposure:=$EXPOSURE white_balance:=$WHITE_BALANCE saturation:=$SATURATION blue_gain:=$BLUE_GAIN"
