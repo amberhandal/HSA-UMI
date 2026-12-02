@@ -123,7 +123,7 @@ def test_missing_outcome_counts_as_success(tmp_path):
 def test_stage_segments_and_names():
     """Contiguous runs of a stage value, and names or indices both resolve."""
     assert dw.stage_segments(np.array([0, 0, 1, 1, 1, 2, 0])) == [(0, 0, 2), (1, 2, 5), (2, 5, 6), (0, 6, 7)]
-    assert dw.stage_index('turn', dw.DEFAULT_STAGE_NAMES) == 1
+    assert dw.stage_index('turn', dw.DEFAULT_STAGE_NAMES) == 3
     assert dw.stage_index('2', dw.DEFAULT_STAGE_NAMES) == 2
     with pytest.raises(ValueError):
         dw.stage_index('wiggle', dw.DEFAULT_STAGE_NAMES)
@@ -225,3 +225,21 @@ def test_resize_wrist_rgb_keeps_the_whole_frame():
     assert out.shape == (224, 224, 3) and out.flags['C_CONTIGUOUS']
     assert out[100, 0, 0] > 200 and out[100, -1, 0] > 200 and out[100, 112, 0] == 0
     del cv2
+
+
+def test_scene_camera_key_is_stored_and_ignored_by_a_task_that_does_not_list_it(tmp_path):
+    """camera2_rgb round-trips; the fork's load-key rule (only shape_meta's obs keys) leaves it out unless asked."""
+    steps = _steps(3)
+    for s in steps:
+        s[dw.KEY_SCENE_IMAGE] = np.full((224, 224, 3), 7, np.uint8)
+    w = dw.ReplayBufferWriter(tmp_path / 'd')
+    w.add_episode(dw.assemble_episode(steps))
+    assert w.data[dw.KEY_SCENE_IMAGE].shape == (3, 224, 224, 3)
+    assert w.data[dw.KEY_SCENE_IMAGE].chunks[0] == 1
+    available = list(w.keys())
+
+    def wanted(obs):  # umi_dataset.get_load_keys
+        return [k for k in available if k in set(obs) | {'action'} or k.endswith(('_demo_start_pose', '_demo_end_pose'))]
+
+    assert dw.KEY_SCENE_IMAGE not in wanted(['camera0_rgb', 'robot0_eef_pos'])
+    assert dw.KEY_SCENE_IMAGE in wanted(['camera0_rgb', 'camera2_rgb', 'robot0_eef_pos'])

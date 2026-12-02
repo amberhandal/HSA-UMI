@@ -104,15 +104,36 @@ def wrist_line(status: dict) -> str | None:
     return '   '.join(parts) if parts else None
 
 
+#: Display rotation in degrees, counter-clockwise positive (OpenCV's and the usual maths convention): -90 = clockwise.
+ROTATIONS = {0: None, 90: cv2.ROTATE_90_COUNTERCLOCKWISE, -90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180}
+
+
+def rotate_view(bgr: np.ndarray, deg: int) -> np.ndarray:
+    """Rotate the displayed frame by ``deg`` (one of ROTATIONS); the recorded data is never rotated."""
+    if deg not in ROTATIONS:
+        raise ValueError(f'rotate_deg must be one of {sorted(ROTATIONS)}, not {deg}')
+    code = ROTATIONS[deg]
+    return bgr if code is None else cv2.rotate(bgr, code)
+
+
 def draw_overlay(bgr: np.ndarray, lines: list[str], recording: bool) -> np.ndarray:
     """Draw the lines top-left in white on a black outline, and a red dot while recording."""
     out = bgr.copy()
+    # Shrink the text when the widest line would run off the frame (a rotated, portrait view is only 480 wide) or
+    # into the recording dot in the top-right corner.
+    # Text height follows the frame: 0.7 at 640 px wide, larger on an enlarged view (display_scale).
+    base = 0.7 * max(1.0, out.shape[1] / 640.0)
+    widest = max((cv2.getTextSize(line, FONT, base, 2)[0][0] for line in lines), default=0)
+    scale = min(base, base * (out.shape[1] - 60) / widest) if widest else base
+    thick = max(2, round(2 * scale / 0.7))
+    step = max(16, round(28 * scale / 0.7))
     for i, line in enumerate(lines):
-        y = 30 + 28 * i
-        cv2.putText(out, line, (12, y), FONT, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
-        cv2.putText(out, line, (12, y), FONT, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+        y = round(30 * scale / 0.7) + step * i
+        cv2.putText(out, line, (12, y), FONT, scale, (0, 0, 0), thick * 2, cv2.LINE_AA)
+        cv2.putText(out, line, (12, y), FONT, scale, (255, 255, 255), thick, cv2.LINE_AA)
     if recording:
-        cv2.circle(out, (out.shape[1] - 30, 30), 10, (0, 0, 255), -1, cv2.LINE_AA)
+        r = max(10, round(10 * scale / 0.7))
+        cv2.circle(out, (out.shape[1] - 3 * r, 3 * r), r, (0, 0, 255), -1, cv2.LINE_AA)
     return out
 
 
@@ -135,7 +156,7 @@ class CollectUI(Node):
         self.declare_parameter('status_topic', '/hsa_recorder/status')
         self.declare_parameter('stage_topic', '/hsa/stage')
         self.declare_parameter('stage_names', list(DEFAULT_STAGE_NAMES))
-        # Keys 1..N set the subtask and c resets it to the first. publish_stage:=true (rollouts, no teleop) publishes
+        # Keys 1..N set the subtask, Space advances it, and c resets it to the first. publish_stage:=true (rollouts, no teleop) publishes
         # the stage itself; otherwise teleop owns the stage and the keys go to it as requests.
         self.declare_parameter('publish_stage', False)
         self.declare_parameter('stage_request_topic', '/hsa/stage_request')
@@ -143,9 +164,22 @@ class CollectUI(Node):
         self.declare_parameter('latency.camera', 0.0)  # same value as the recorder's
         self.declare_parameter('buffer_seconds', 2.0)
         self.declare_parameter('window', 'hsa collect')
+        # Rotate the view only (see ROTATIONS): what the recorder stores and the policy sees is unchanged.
+        self.declare_parameter('rotate_deg', 0)
+        # The view is enlarged by this factor before the text goes on, so the window and its text are readable from
+        # the operator's position (the camera frame is small; the text scales with the window).
+        self.declare_parameter('display_scale', 2.0)
+        # Redraw at most this often: a 30 Hz redraw of a 3x view cost two cores and lagged the window.
+        self.declare_parameter('display_hz', 12.0)
         p = lambda n: self.get_parameter(n).value  # noqa: E731
         self._lat_cam = float(p('latency.camera'))
         self._window = str(p('window'))
+        self._rotate = int(p('rotate_deg'))
+        self._display_scale = max(0.25, float(p('display_scale')))
+        self._display_period = 1.0 / max(1.0, float(p('display_hz')))
+        self._last_draw = 0.0
+        cv2.setNumThreads(2)
+        rotate_view(np.zeros((2, 2, 3), np.uint8), self._rotate)  # refuse a bad value at startup, not every frame
         self._frame: np.ndarray | None = None
         self._t_capture: float | None = None
         self._wrench: deque = deque(maxlen=int(float(p('buffer_seconds')) * 1000))
@@ -161,7 +195,7 @@ class CollectUI(Node):
         )
         prefix = str(p('recorder_service_prefix'))
         self._recorder_clients = {name: self.create_client(Trigger, f'{prefix}/{name}') for name in RECORDER_SERVICES}
-        cv2.namedWindow(self._window, cv2.WINDOW_AUTOSIZE)
+        cv2.namedWindow(self._window, cv2.WINDOW_NORMAL)  # resizable by dragging; the content follows
         self.create_timer(1.0 / 30.0, self._tick)
         self.get_logger().info(f'collect_ui: {p("image_topic")} | force {p("wrench.topic")} | keys c s f backspace q')
 
@@ -188,6 +222,11 @@ class CollectUI(Node):
         self._stage = int(msg.data)
 
     def _tick(self) -> None:
+        now = time.monotonic()
+        if now - self._last_draw < self._display_period:
+            self._handle_key(cv2.pollKey())  # keys are still read every tick
+            return
+        self._last_draw = now
         if self._frame is None:
             img = np.zeros((480, 640, 3), dtype=np.uint8)
             cv2.putText(img, 'waiting for camera frames', (12, 30), FONT, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
@@ -197,9 +236,14 @@ class CollectUI(Node):
             lines = overlay_lines(
                 self._status, force, age, self._t_capture, self._stage, self.get_parameter('stage_names').value
             )
-            img = draw_overlay(self._frame, lines, bool(self._status.get('recording')))
+            view = rotate_view(self._frame, self._rotate)
+            if self._display_scale != 1.0:
+                view = cv2.resize(view, None, fx=self._display_scale, fy=self._display_scale, interpolation=cv2.INTER_LINEAR)
+            img = draw_overlay(view, lines, bool(self._status.get('recording')))
         cv2.imshow(self._window, img)
-        key = cv2.pollKey()
+        self._handle_key(cv2.pollKey())
+
+    def _handle_key(self, key: int) -> None:
         if key == -1:
             return
         key &= 0xFF
@@ -212,6 +256,8 @@ class CollectUI(Node):
             self._call('start_episode')
         elif ord('1') <= key <= ord('9') and key - ord('1') < len(self.get_parameter('stage_names').value):
             self._set_stage(key - ord('1'))
+        elif key == ord(' '):  # next subtask, as in the sim teleop; stays on the last one
+            self._set_stage(min(self._stage + 1, len(self.get_parameter('stage_names').value) - 1))
         elif key == ord('s'):
             self._call('stop_episode')
         elif key == ord('f'):

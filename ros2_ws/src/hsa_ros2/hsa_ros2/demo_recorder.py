@@ -35,7 +35,7 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 from sensor_msgs.msg import CompressedImage
-from std_msgs.msg import Bool, Int32, String
+from std_msgs.msg import Bool, Float32, Int32, String
 from std_srvs.srv import Trigger
 from tf2_ros import ConnectivityException, ExtrapolationException, LookupException  # type: ignore[attr-defined]
 
@@ -110,6 +110,11 @@ class DemoRecorder(Node):
         # the task config). 3 stores at 10 Hz -> obs_down_sample_steps: 1.
         self.declare_parameter('store_every_n_frames', 1)
         self.declare_parameter('teleop_target_topic', '/hsa/teleop_target')
+        # The teleop's commanded wrist stiffness level (std_msgs/Float32, 0 contracted .. 1 extended): stored in the
+        # action's gripper slot (the key tool has no gripper), as the sim's door demos store the expert's schedule.
+        self.declare_parameter('wrist_level_topic', '/hsa/wrist_level')
+        # A TF that is late by up to this (s) is used instead of dropping the frame (0 = strict).
+        self.declare_parameter('tf_tolerance_s', 0.03)
         # Where the stored `action` comes from: teleop (demos) or policy (rollouts: the command chunks the
         # policy client sends the controller, each waypoint keyed on the time it is due).
         self.declare_parameter('action_source', 'teleop')
@@ -134,6 +139,11 @@ class DemoRecorder(Node):
         self.declare_parameter('wrist_camera.enabled', False)
         self.declare_parameter('wrist_camera.topic', '/tracking_cam/image_raw')
         self.declare_parameter('wrist_camera.max_age_s', 0.2)
+        # A second, fixed scene camera (the RealSense), resized like camera0 (centre-crop to 4:3, 224x224) and stored
+        # as camera2_rgb. Training uses it only if the task's shape_meta lists camera2_rgb.
+        self.declare_parameter('scene_camera.enabled', False)
+        self.declare_parameter('scene_camera.topic', '/scene_cam/color/image_raw')
+        self.declare_parameter('scene_camera.max_age_s', 0.2)
         self.declare_parameter('wrench.enabled', False)
         self.declare_parameter('wrench.topic', '/franka_robot_state_broadcaster/external_wrench_in_base_frame')
         # A target older than this at a frame's instant means the teleop node is not running or
@@ -155,6 +165,9 @@ class DemoRecorder(Node):
         self.declare_parameter('wrist_set', '')
         self.declare_parameter('wrist_hours', 0.0)
         self.declare_parameter('notes', '')
+        # The camera0 settings the session launched with (record_session.sh: 'ee_cam exposure=100 white_balance=4600');
+        # a rollout has to run the same ones.
+        self.declare_parameter('camera0_settings', '')
 
         p = lambda name: self.get_parameter(name).value  # noqa: E731
         self._output_dir = pathlib.Path(str(p('output_dir'))).expanduser()
@@ -162,12 +175,15 @@ class DemoRecorder(Node):
         self._tcp = str(p('tcp_frame'))
         self._lat_cam = float(p('latency.camera'))
         self._lat_proprio = float(p('latency.proprio'))
+        self._tf_tolerance = float(p('tf_tolerance_s'))
         self._every_n = max(1, int(p('store_every_n_frames')))
         self._wrist_on = bool(p('wrist.enabled'))
         self._plate_on = bool(p('plate.enabled'))
         self._plate_max_age = float(p('plate.max_age_s'))
         self._wcam_on = bool(p('wrist_camera.enabled'))
         self._wcam_max_age = float(p('wrist_camera.max_age_s'))
+        self._scam_on = bool(p('scene_camera.enabled'))
+        self._scam_max_age = float(p('scene_camera.max_age_s'))
         self._wrench_on = bool(p('wrench.enabled'))
         self._max_target_age = float(p('max_target_age_s'))
         self._min_steps = int(p('min_steps'))
@@ -187,14 +203,16 @@ class DemoRecorder(Node):
                 'latency_proprio_s': self._lat_proprio,
                 'store_every_n_frames': self._every_n,
                 'image_size': dw.IMAGE_SIZE,
-                'action_key': 'commanded teleop target [pos, rotvec, gripper]',
-                # Note: no gripper yet, just a placeholder.
+                'action_key': 'commanded teleop target [pos, rotvec, wrist level 0..1 in the gripper slot]',
+                'wrist_level_topic': str(p('wrist_level_topic')),
                 'gripper_closed_width_m': 0.0,
                 'task_name': str(p('task_name')),
                 'wrist_state_topic': str(p('wrist.topic')) if self._wrist_on else '',
                 'plate_pose_topic': str(p('plate.topic')) if self._plate_on else '',
                 'wrist_camera_topic': str(p('wrist_camera.topic')) if self._wcam_on else '',
                 'camera1_resize': 'resize_wrist_rgb: whole frame to 224x224, INTER_AREA' if self._wcam_on else '',
+                'scene_camera_topic': str(p('scene_camera.topic')) if self._scam_on else '',
+                'camera2_resize': 'resize_camera0_rgb: centre-crop to 4:3, 224x224, INTER_AREA' if self._scam_on else '',
             },
         )
 
@@ -207,24 +225,30 @@ class DemoRecorder(Node):
         self._wrench_missing = 0
         self._last_wrench_age: float | None = None
         # Per-episode pairing ages of the wrist streams, for the sidecar; the last one for the status.
-        self._ages: dict[str, list[float]] = {'wrist': [], 'plate': [], 'wrist_camera': []}
-        self._missing: dict[str, int] = {'wrist': 0, 'plate': 0, 'wrist_camera': 0}
-        self._last_age: dict[str, float | None] = {'wrist': None, 'plate': None, 'wrist_camera': None}
+        streams = ('wrist', 'plate', 'wrist_camera', 'scene_camera')
+        self._ages: dict[str, list[float]] = {k: [] for k in streams}
+        self._missing: dict[str, int] = {k: 0 for k in streams}
+        self._last_age: dict[str, float | None] = {k: None for k in streams}
         self._plate_visible_steps = 0
         self._frame_count = 0
+        # header.frame_id of the newest camera0 frame ('ee_cam' or the RealSense's optical frame), for the sidecar.
+        self._camera0_frame_id = ''
         self._tf_fail = 0
+        self._tf_late = 0
         self._stale_target = 0
         self._last_image_stamp: float | None = None
         self._latest_stage = 0
         # (stamp, sample) rings, newest last, for time alignment at the frame instant.
         maxlen = int(buffer_s * 200)
         self._targets: deque = deque(maxlen=maxlen)  # (receive_time, pose6)
+        self._wrist_levels: deque = deque(maxlen=maxlen)  # (receive_time, level 0..1)
         self._wrench: deque = deque(maxlen=maxlen)  # (stamp, wrench6)
         self._wrist: deque = deque(maxlen=maxlen)  # (stamp, {key: (6,) array})
         self._plate: deque = deque(maxlen=maxlen)  # (stamp, pose6)
         self._plate_visible = False
         # Raw baseplate frames are 3 MB each, so only a short window of them is kept.
         self._wcam: deque = deque(maxlen=max(4, int(buffer_s * 15)))  # (stamp, rgb HxWx3)
+        self._scam: deque = deque(maxlen=max(4, int(buffer_s * 15)))  # (stamp, rgb HxWx3)
 
         self._tf_buffer = tf2_ros.Buffer(cache_time=Duration(seconds=buffer_s))
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
@@ -240,6 +264,8 @@ class DemoRecorder(Node):
             self.create_subscription(PoseStamped, str(p('teleop_target_topic')), self._target_cb, 10)
         else:
             raise ValueError(f"action_source must be 'teleop' or 'policy', not {self._action_source!r}")
+        # the wrist level in the action: the teleop's selection in demos, wrist_level_applier's applied level in rollouts
+        self.create_subscription(Float32, str(p('wrist_level_topic')), self._wrist_level_cb, 10)
         self._video = (
             EpisodeVideo(self._output_dir / 'videos', float(p('video.fps'))) if bool(p('video.enabled')) else None
         )
@@ -262,6 +288,8 @@ class DemoRecorder(Node):
                 self.create_subscription(CompressedImage, topic, self._wcam_compressed_cb, 1)
             else:
                 self.create_subscription(Image, topic, self._wcam_cb, 1)
+        if self._scam_on:
+            self.create_subscription(Image, str(p('scene_camera.topic')), self._scam_cb, 1)
         if self._wrench_on:
             self.create_subscription(WrenchStamped, str(p('wrench.topic')), self._wrench_cb, 20)
 
@@ -285,13 +313,22 @@ class DemoRecorder(Node):
             f'hsa_recorder: {self._writer.summary().splitlines()[0]} | image {p("image_topic")} every '
             f'{self._every_n} frame(s) | TF {self._base} -> {self._tcp} @ stamp - {self._lat_cam}s | '
             f'wrench={"on" if self._wrench_on else "off"} wrist={"on" if self._wrist_on else "off"} '
-            f'plate={"on" if self._plate_on else "off"} wrist_camera={"on" if self._wcam_on else "off"} | '
+            f'plate={"on" if self._plate_on else "off"} wrist_camera={"on" if self._wcam_on else "off"} '
+            f'scene_camera={"on" if self._scam_on else "off"} | '
             f'{self._plan.describe()}'
         )
 
     # ------------------------------------------------------------------------------------------
     # Stream callbacks: cache with stamps; only the image callback creates steps
     # ------------------------------------------------------------------------------------------
+
+    def _wrist_level_at(self, t_s: float) -> float:
+        """The commanded wrist level in force at t_s (0 contracted .. 1 extended); 0 before any was published."""
+        levels = list(self._wrist_levels)
+        if not levels:
+            return 0.0
+        v = dw.latest_before([t for t, _ in levels], [v for _, v in levels], t_s)
+        return float(v) if v is not None else 0.0
 
     def _target_cb(self, msg: PoseStamped) -> None:
         q = msg.pose.orientation
@@ -305,6 +342,9 @@ class DemoRecorder(Node):
         # it is due (one tick ahead), while "the command in force at t" is the newest one that had
         # been issued by t.
         self._targets.append((self.get_clock().now().nanoseconds * 1e-9, pose6))
+
+    def _wrist_level_cb(self, msg: Float32) -> None:
+        self._wrist_levels.append((self.get_clock().now().nanoseconds * 1e-9, float(msg.data)))
 
     def _policy_chunk_cb(self, msg: MultiDOFJointTrajectory) -> None:
         """Store a policy chunk's waypoints by due time, replacing the not-yet-due rest of the previous one."""
@@ -358,6 +398,13 @@ class DemoRecorder(Node):
                 img = img[:, :, ::-1]
         self._wcam.append((_stamp_s(msg.header.stamp), img))
 
+    def _scam_cb(self, msg: Image) -> None:
+        if msg.encoding not in ('rgb8', 'bgr8'):
+            self.get_logger().error(f'scene camera: unsupported encoding {msg.encoding!r}', throttle_duration_sec=5.0)
+            return
+        img = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, 3)
+        self._scam.append((_stamp_s(msg.header.stamp), img[:, :, ::-1] if msg.encoding == 'bgr8' else img))
+
     def _wcam_compressed_cb(self, msg: CompressedImage) -> None:
         import cv2
 
@@ -405,17 +452,35 @@ class DemoRecorder(Node):
         if msg.encoding == 'bgr8':
             img = img[:, :, ::-1]
         image = resize_camera0_rgb(np.ascontiguousarray(img))
+        self._camera0_frame_id = msg.header.frame_id
 
         # The instant this frame was captured; everything below is sampled there.
         stamp = rclpy.time.Time.from_msg(msg.header.stamp)
         t_capture = stamp - Duration(seconds=self._lat_cam)
         t_s = t_capture.nanoseconds * 1e-9
 
+        t_req = t_capture + Duration(seconds=self._lat_proprio)
         try:
-            tf = self._tf_buffer.lookup_transform(
-                self._base, self._tcp, t_capture + Duration(seconds=self._lat_proprio)
-            )
-        except (LookupException, ConnectivityException, ExtrapolationException) as e:
+            tf = self._tf_buffer.lookup_transform(self._base, self._tcp, t_req)
+        except ExtrapolationException as e:
+            # The arm's TF arrives over the link a few ms late now and then; a transform that is late by less than
+            # tf_tolerance_s is used as is (the arm moves < 1 mm in that time at demo speeds) rather than dropping the
+            # frame, which left holes of up to 1.5 s in the stored stream. Counted as tf_late_frames in the sidecar.
+            tf = None
+            if self._tf_tolerance > 0:
+                try:
+                    latest = self._tf_buffer.lookup_transform(self._base, self._tcp, rclpy.time.Time())
+                    late_s = (t_req - rclpy.time.Time.from_msg(latest.header.stamp)).nanoseconds * 1e-9
+                    if 0.0 <= late_s <= self._tf_tolerance:
+                        tf = latest
+                        self._tf_late += 1
+                except (LookupException, ConnectivityException, ExtrapolationException):
+                    tf = None
+            if tf is None:
+                self._tf_fail += 1
+                self.get_logger().warning(f'frame skipped, TF lookup failed: {e}', throttle_duration_sec=2.0)
+                return None
+        except (LookupException, ConnectivityException) as e:
             self._tf_fail += 1
             self.get_logger().warning(f'frame skipped, TF lookup failed: {e}', throttle_duration_sec=2.0)
             return None
@@ -442,7 +507,7 @@ class DemoRecorder(Node):
             dw.KEY_POS: eef_pos,
             dw.KEY_ROT: eef_rot,
             dw.KEY_GRIPPER: np.zeros(1),
-            dw.KEY_ACTION: np.concatenate([target, [0.0]]),
+            dw.KEY_ACTION: np.concatenate([target, [self._wrist_level_at(t_s)]]),
             dw.KEY_STAGE: np.array([self._latest_stage]),
             dw.KEY_TIME: np.array(t_s),
         }
@@ -473,6 +538,14 @@ class DemoRecorder(Node):
             if age > self._wcam_max_age:
                 self.get_logger().warning(f'wrist camera frame is {age:.2f}s old at this step', throttle_duration_sec=2.0)
             step[dw.KEY_WRIST_IMAGE] = dw.resize_wrist_rgb(frame)
+        if self._scam_on:
+            frame, age = self._held('scene_camera', self._scam, t_s)
+            if frame is None:
+                self.get_logger().warning('frame skipped, no scene camera frame yet', throttle_duration_sec=2.0)
+                return None
+            if age > self._scam_max_age:
+                self.get_logger().warning(f'scene camera frame is {age:.2f}s old at this step', throttle_duration_sec=2.0)
+            step[dw.KEY_SCENE_IMAGE] = resize_camera0_rgb(np.ascontiguousarray(frame))
         if self._wrench_on:
             wr = list(self._wrench)
             times = np.array([w[0] for w in wr], dtype=np.float64)
@@ -524,6 +597,7 @@ class DemoRecorder(Node):
             self._episode_t0 = time.time()
             self._tf_fail = self._stale_target = self._wrench_missing = 0
             self._wrench_ages = []
+            self._tf_late = 0
             self._ages = {k: [] for k in self._ages}
             self._missing = dict.fromkeys(self._missing, 0)
             self._plate_visible_steps = 0
@@ -579,7 +653,10 @@ class DemoRecorder(Node):
                 'wrist_set': self.get_parameter('wrist_set').value,
                 'wrist_hours': self.get_parameter('wrist_hours').value,
                 'notes': self.get_parameter('notes').value,
+                'camera0_frame_id': self._camera0_frame_id,
+                'camera0_settings': self.get_parameter('camera0_settings').value,
                 'tf_lookup_failures': self._tf_fail,
+                'tf_late_frames': self._tf_late,
                 'stale_target_frames': self._stale_target,
                 'max_stage': int(arrays[dw.KEY_STAGE].max()),
                 'stage_names': list(self.get_parameter('stage_names').value),
@@ -589,6 +666,7 @@ class DemoRecorder(Node):
                 'plate_sample_age_s': self._age_stats('plate') if self._plate_on else None,
                 'plate_visible_fraction': (self._plate_visible_steps / len(steps)) if self._plate_on else None,
                 'wrist_camera_age_s': self._age_stats('wrist_camera') if self._wcam_on else None,
+                'scene_camera_age_s': self._age_stats('scene_camera') if self._scam_on else None,
                 'wrist_extension_deg_median': (
                     np.nanmedian(arrays[dw.KEY_WRIST_EXT], axis=0).round(1).tolist() if self._wrist_on else None
                 ),
@@ -731,6 +809,8 @@ class DemoRecorder(Node):
             out['plate_age_ms'] = ms(self._last_age['plate'])
         if self._wcam_on:
             out['wrist_camera_age_ms'] = ms(self._last_age['wrist_camera'])
+        if self._scam_on:
+            out['scene_camera_age_ms'] = ms(self._last_age['scene_camera'])
         return out
 
     def _publish_status(self) -> None:
@@ -766,7 +846,7 @@ class DemoRecorder(Node):
             f'{"REC " + str(n) + " steps" if rec else "idle"} | store {self._writer.n_episodes} ep / '
             f'{self._writer.n_steps} steps | last frame {"none" if age is None else f"{age:.2f}s ago"} | '
             f'targets {len(self._targets)} wrench {len(self._wrench)} wrist {len(self._wrist)} '
-            f'plate {len(self._plate)}{" (visible)" if self._plate_visible else ""} wrist_cam {len(self._wcam)}'
+            f'plate {len(self._plate)}{" (visible)" if self._plate_visible else ""} wrist_cam {len(self._wcam)} scene_cam {len(self._scam)}'
         )
 
 

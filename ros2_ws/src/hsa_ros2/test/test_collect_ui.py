@@ -56,3 +56,31 @@ def test_wrist_line_from_recorder_status():
     lost = collect_ui.wrist_line({'wrist_ext_deg': None, 'plate_pos_mm': None, 'wrist_camera_age_ms': None})
     assert lost == 'Wrist   no data   plate: no pose (zero it)   cam1 no frame'
     assert 'ERRORS' in collect_ui.wrist_line({'wrist_ext_deg': [0] * 6, 'wrist_errors': [0, 8, 0, 0, 0, 0]})
+
+
+def test_rotate_view_turns_the_display_clockwise_for_minus_90():
+    """-90 = clockwise: landscape 640x480 becomes portrait 480x640 and the left edge ends up on top."""
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    img[:, :10] = 255  # a white strip down the left edge
+    out = collect_ui.rotate_view(img, -90)
+    assert out.shape == (640, 480, 3)
+    assert out[:10].min() == 255 and out[20:].max() == 0  # now along the top
+    assert collect_ui.rotate_view(img, 0) is img
+    assert collect_ui.rotate_view(img, 90)[-10:].min() == 255  # counter-clockwise: left edge to the bottom
+
+
+def test_rotate_view_refuses_other_angles():
+    """Only quarter turns."""
+    import pytest
+
+    with pytest.raises(ValueError, match='rotate_deg'):
+        collect_ui.rotate_view(np.zeros((4, 4, 3), np.uint8), 45)
+
+
+def test_draw_overlay_fits_long_lines_in_a_portrait_view():
+    """The widest line is shrunk to fit a 480-wide (rotated) frame instead of running off the right edge."""
+    img = np.zeros((640, 480, 3), dtype=np.uint8)
+    line = 'Force   2.5 N   (+0.5 +1.2 +2.1)   sample 0 ms old'
+    out = collect_ui.draw_overlay(img, [line], recording=False)
+    assert out[:, -10:].max() == 0  # nothing drawn in the last 10 columns
+    assert out[:, :200].max() == 255  # but the text is there

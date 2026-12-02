@@ -123,6 +123,9 @@ def main(argv=None) -> int:
     )
     ap.add_argument('--min-steps', type=int, default=2, help='with --stage: skip shorter segments')
     ap.add_argument(
+        '--skip-episodes', default='', help='with --zip: comma-separated episode indices to leave out (e.g. 0,7)'
+    )
+    ap.add_argument(
         '--include-failures', action='store_true', help='with --zip: keep episodes saved as failures'
     )
     ap.add_argument('--check', metavar='ZIP', help='reopen an exported .zarr.zip via zarr.ZipStore and summarise it')
@@ -149,8 +152,10 @@ def main(argv=None) -> int:
     print(w.summary())
     if args.zip:
         outcomes = w.episode_outcomes()
-        keep = [i for i, o in enumerate(outcomes) if args.include_failures or o != 'failure']
-        print(f'{outcomes.count("success")} success / {outcomes.count("failure")} failure; exporting {len(keep)}')
+        skip = {int(v) for v in args.skip_episodes.split(',') if v.strip()}
+        keep = [i for i, o in enumerate(outcomes) if (args.include_failures or o != 'failure') and i not in skip]
+        print(f'{outcomes.count("success")} success / {outcomes.count("failure")} failure; exporting {len(keep)}'
+              + (f' (skipping {sorted(skip)})' if skip else ''))
         stage = None
         if args.stage is not None:
             stage = dw.stage_index(args.stage, _stage_names(d))

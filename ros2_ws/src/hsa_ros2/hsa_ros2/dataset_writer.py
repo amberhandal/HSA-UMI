@@ -67,6 +67,7 @@ KEY_ACTION = 'action'  # commanded teleop target [pos, rotvec, gripper]
 KEY_WRENCH = 'robot0_ext_wrench'  # Franka external wrench, when enabled
 # The ODrive HSA wrist (wrist.enabled), the plate (plate.enabled) and the baseplate camera
 # (wrist_camera.enabled): robot0_wrist_*, robot0_plate_* and camera1_rgb, imported above.
+KEY_SCENE_IMAGE = 'camera2_rgb'  # the fixed scene camera (scene_camera.enabled), 224x224 like camera0
 KEY_STAGE = 'stage'  # subtask index (stage_names), set by the teleop keys 1..N / Space
 KEY_TIME = 'timestamp'  # capture instant, wall-clock seconds
 
@@ -99,6 +100,7 @@ OPTIONAL_KEYS = {
     KEY_PLATE_ROT: ((3,), np.float32),
     KEY_PLATE_VISIBLE: ((1,), np.int64),
     KEY_WRIST_IMAGE: ((IMAGE_SIZE, IMAGE_SIZE, 3), np.uint8),
+    KEY_SCENE_IMAGE: ((IMAGE_SIZE, IMAGE_SIZE, 3), np.uint8),
 }
 
 
@@ -150,7 +152,7 @@ def latest_before(times: np.ndarray, values: np.ndarray, t: float) -> np.ndarray
 
 #: Default subtask names, indexed by the ``stage`` value (teleop keys 1..N set them). Task configs override
 #: this with the ``stage_names`` parameter; the recorder writes the list into every sidecar.
-DEFAULT_STAGE_NAMES = ('insert', 'turn', 'open')
+DEFAULT_STAGE_NAMES = ('align', 'insert', 'hold', 'turn', 'push')  # the sim expert's phases (door_oracle); keys 1-5
 
 
 def stage_index(stage: int | str, names) -> int:
