@@ -147,7 +147,8 @@ def launch_setup(context):
     # the servo by itself.
     actions.append(
         ExecuteProcess(
-            cmd=['python3', str(NUC_DIR / robot.home_service), '--ros-args', '-p', f'home_pose_file:={home_pose_file}'],
+            cmd=['python3', str(NUC_DIR / robot.home_service), '--ros-args', '-p', f'home_pose_file:={home_pose_file}',
+                 '-p', f'base_frame:={robot.base_frame}', '-p', f'tcp_frame:={robot.tcp_frame}'],
             output='screen',
         )
     )

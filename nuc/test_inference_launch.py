@@ -112,6 +112,14 @@ def test_home_service_is_always_started_with_the_robots_pose_file(actions, robot
     assert f'home_pose_file:=~/.ros/{pose_file}' in home
 
 
+@pytest.mark.parametrize(('robot', 'tcp_frame'), [('fer', 'hsa_tcp'), ('fr3', 'polyumi_tcp')])
+def test_home_service_is_told_the_robots_tcp_frame(actions, robot, tcp_frame):
+    """The settle after a home servos the robot's TCP frame, which the service cannot know on its own."""
+    cmds = [_argv_text(a) for a in actions(robot) if isinstance(a, ExecuteProcess) and not isinstance(a, Node)]
+    (home,) = [c for c in cmds if 'home_service' in c]
+    assert f'tcp_frame:={tcp_frame}' in home and 'base_frame:=' in home
+
+
 def test_home_pose_file_argument_wins(actions):
     """Mock runs pass their own file so they never overwrite the real arm's."""
     cmds = [_argv_text(a) for a in actions('fer', home_pose_file='/tmp/x.yaml') if isinstance(a, ExecuteProcess)]
