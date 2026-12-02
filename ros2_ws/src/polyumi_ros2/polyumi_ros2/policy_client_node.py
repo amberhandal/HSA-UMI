@@ -1532,7 +1532,9 @@ class PolicyClientNode(Node):
                 return False
             self.get_logger().error(f'{msg}: HOME THE ARM before this trial, or the policy starts out of distribution')
         else:
-            self.get_logger().info(msg)
+            # Once per episode in practice: the check runs every tick until /reset lands, and a server that is down
+            # would otherwise print this line at the control rate.
+            self.get_logger().info(msg, throttle_duration_sec=10.0)
         return True
 
     def _submit_inference(self, obs: Observation, t_obs: rclpy.time.Time) -> None:
