@@ -898,3 +898,57 @@ def test_fk_is_asked_once_and_the_taught_tf_pose_wins(make_node, monkeypatch):
     assert _home(node).success
 
     assert not call_async.called and node._home_tcp == pytest.approx(TCP_TAUGHT)
+
+
+# ----------------------------------------------------------------------
+# The taught TCP pose is latched for the policy client
+# ----------------------------------------------------------------------
+
+
+def test_set_home_latches_the_taught_tcp_pose(make_node):
+    """The client checks every episode against this pose, so a new teach must publish it (latched for late joiners)."""
+    node = make_node()
+    published = []
+    node._home_pose_pub.publish = published.append
+    _feed(node)
+    _tf(node, TCP_TAUGHT)
+
+    assert _set_home(node).success
+
+    (msg,) = published
+    assert msg.header.frame_id == mb.DEFAULT_BASE_FRAME
+    p, q = msg.pose.position, msg.pose.orientation
+    assert [p.x, p.y, p.z, q.x, q.y, q.z, q.w] == pytest.approx(TCP_TAUGHT)
+
+
+def test_a_restarted_service_latches_the_pose_it_loaded(make_node, tmp_path):
+    """After a bringup the client may start first or last; the latched pose covers both."""
+    pose_file = tmp_path / 'latched.yaml'
+    _feed(taught := make_node(home_pose_file=str(pose_file)))
+    _tf(taught, TCP_TAUGHT)
+    assert _set_home(taught).success
+    with patch.object(mb.Fr3HomeService, '_publish_home_pose') as pub:
+        make_node(home_pose_file=str(pose_file))
+    assert pub.called
+
+
+def test_a_joints_only_pose_is_latched_once_fk_derives_it(make_node, monkeypatch, tmp_path):
+    """No pose to publish at startup; the first home derives one and publishes it."""
+    _no_sleep(monkeypatch)
+    pose_file = tmp_path / 'joints_only.yaml'
+    pose_file.write_text(yaml.safe_dump({'version': 1, 'joint_names': mb.HOME_JOINT_NAMES, 'joint_positions': TAUGHT}))
+    node = make_node(home_pose_file=str(pose_file))
+    published = []
+    node._home_pose_pub.publish = published.append
+    _stub_fk(node, [0.4, -0.4, 0.4, 0.0, 0.0, 0.0, 1.0])
+    node._link_to_tcp = lambda: [0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0]
+    _stub_plan_ok(node)
+    _capture_execute(node)
+    _stub_switch(node)
+    node._tcp_pose_now = lambda: [0.4, -0.4, 0.5, 0.0, 0.0, 0.0, 1.0]
+    node._target_pub.publish = lambda _m: None
+
+    assert _home(node).success
+
+    (msg,) = published
+    assert [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z] == pytest.approx([0.4, -0.4, 0.5])

@@ -45,6 +45,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from foxglove_msgs.msg import RawAudio
 from sensor_msgs.msg import CompressedImage, Image, JointState
 from scipy.spatial.transform import Rotation
@@ -632,6 +633,18 @@ class PolicyClientNode(Node):
         # it; False: it starts with an error in the log, as before.
         self.declare_parameter('start_pose_refuse', True)
         self._start_ref = np.asarray(self.get_parameter('start_pose_ref').value, dtype=float)
+        # The home service latches the taught TCP pose here (fr3_home_service home_pose_topic); when it arrives it
+        # replaces start_pose_ref, so teaching a new home never needs a config edit. '' = parameter only.
+        self.declare_parameter('start_pose_topic', '/polyumi/home_pose')
+        start_pose_topic = self.get_parameter('start_pose_topic').get_parameter_value().string_value
+        self._start_ref_source = 'start_pose_ref parameter'
+        if start_pose_topic:
+            self.create_subscription(
+                PoseStamped,
+                start_pose_topic,
+                self._on_home_pose,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
         self._pending_cv = threading.Condition()
         self._stopping = False
         self._infer_thread = threading.Thread(target=self._inference_worker, name='policy_infer', daemon=True)
@@ -1486,6 +1499,15 @@ class PolicyClientNode(Node):
         with self._pending_cv:
             self._pending_reset = agent_pos
             self._pending_cv.notify()
+
+    def _on_home_pose(self, msg: PoseStamped) -> None:
+        """Take the home service's taught TCP pose as the start-pose reference (base frame xyz + rotation vector)."""
+        p, q = msg.pose.position, msg.pose.orientation
+        ref = np.concatenate([[p.x, p.y, p.z], Rotation.from_quat([q.x, q.y, q.z, q.w]).as_rotvec()])
+        if not np.allclose(ref, self._start_ref, atol=1e-6):
+            self._start_ref = ref
+            self._start_ref_source = msg.header.frame_id + ' pose from the home service'
+            self.get_logger().info(f'start-pose reference from the home service: {np.round(ref, 4).tolist()}')
 
     def _start_pose_ok(self, agent_pos) -> bool:
         """

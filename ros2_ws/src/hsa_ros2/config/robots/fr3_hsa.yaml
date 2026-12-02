@@ -8,8 +8,9 @@
     # The taught home (~/.ros/hsa_home_key_in_hole_wrist_home.yaml, taught 2026-12-02 11:23, its tcp_pose as a rotation
     # vector) as seen at hsa_tcp. A trial that starts further from it than the tolerances is refused (start_pose_refuse)
     # until the arm is homed: with the NUC's settle after the joint move (fr3_home_service), a home lands well inside
-    # 5 mm / 2 deg. This home is 21 mm / 3 deg from the v2 demos' median start; re-teach after any set_home and copy the
-    # new file's tcp_pose here (quaternion -> rotation vector).
+    # 5 mm / 2 deg. This home is 21 mm / 3 deg from the v2 demos' median start. Fallback only: the home service latches
+    # its taught TCP pose on /polyumi/home_pose (start_pose_topic) and the client takes that as the reference, so a new
+    # set_home needs no edit here.
     start_pose_ref: [0.4680, -0.4653, 0.3000, 1.3224, 0.7703, -0.7500]
     start_pose_tol_mm: 5.0
     start_pose_tol_deg: 2.0
