@@ -1,0 +1,5 @@
+robot,condition,n,seated %,peak |F| N,peak |F| IQR,insert peak N,turn peak N,push peak N,duration s,demos / h,median gap s
+FER,rigid mount,80,85,33.7,31-35,21.0,30.5,31.2,32.4,52.6,68
+FER,"wrist soft, 360 deg",80,100,25.7,22-28,7.9,15.3,25.7,23.1,64.3,56
+FR3,wrist scheduled,80,100,27.1,22-30,19.4,20.7,25.2,29.9,36.4,99
+FR3,"wrist stiff, 0 deg",80,100,31.8,29-33,21.8,25.7,31.8,28.8,51.8,70

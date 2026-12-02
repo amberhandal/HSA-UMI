@@ -1,0 +1,24 @@
+{
+ "variant": "vision",
+ "inputs": 135,
+ "train_episodes": 160,
+ "val_episodes": 40,
+ "val_mae": 0.0102,
+ "val_mae_per_phase": {
+  "approach": 0.004,
+  "align": 0.021,
+  "insert": 0.01,
+  "hold": 0.051,
+  "turn": 0.016,
+  "push": 0.002,
+  "done": 0.002
+ },
+ "soften_timing_steps": {
+  "median": 0.0,
+  "p90_abs": 1.0
+ },
+ "stiffen_timing_steps": {
+  "median": 0.0,
+  "p90_abs": 1.0
+ }
+}

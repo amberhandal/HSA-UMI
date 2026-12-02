@@ -1,0 +1,14 @@
+label,group,marker,color,force,success
+FER rigid mount,hardware rollouts (n=20),o,#6A4C93,34.7849,0.65
+FER wrist fixed soft,hardware rollouts (n=20),o,#7FB3E6,23.05255,0.45
+FR3 wrist scheduled (learned),hardware rollouts (n=20),o,#1FA187,29.175,0.5
+"sim v1 policy, learned",sim policies (n=30),s,#1FA187,21.5,0.6
+"sim v1 policy, frozen soft",sim policies (n=30),s,#7FB3E6,34.599999999999994,0.9
+"sim v1 policy, frozen home",sim policies (n=30),s,#3A6FB0,38.55,0.5
+"sim v3 policy, learned",sim policies (n=30),s,#1FA187,23.8,0.9666666666666667
+"sim v3 policy, frozen soft",sim policies (n=30),s,#7FB3E6,98.45,0.16666666666666666
+"sim v3 policy, frozen home",sim policies (n=30),s,#3A6FB0,6.4,0.0
+"sim expert, fixed_stiff",sim expert (n=15),^,#2B2D73,20.3485,0.4
+"sim expert, fixed_home",sim expert (n=15),^,#3A6FB0,20.0915,0.6
+"sim expert, fixed_soft",sim expert (n=15),^,#7FB3E6,12.617,1.0
+"sim expert, soft_insert_home_turn",sim expert (n=15),^,#1FA187,27.9411,1.0

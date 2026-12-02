@@ -1,0 +1,37 @@
+condition,file,success,median_fy_N
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_01_failure_miss.csv,False,-14.9
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_02_failure_miss.csv,False,-16.37
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_03_success.csv,True,-9.18
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_04_success.csv,True,-7.44
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_05_failure_miss.csv,False,-17.76
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_06_success.csv,True,-9.28
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_07_success.csv,True,-7.21
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_08_success.csv,True,-12.99
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_09_success.csv,True,-8.01
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_10_success.csv,True,-10.42
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_11_failure_miss.csv,False,-18.22
+Rigid mount,hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_12_success.csv,True,-12.98
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_01_failure_miss.csv,False,-13.01
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_02_failure_miss.csv,False,-18.35
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_03_failure_miss.csv,False,-15.73
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_04_failure_miss.csv,False,-18.08
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_05_success.csv,True,-7.54
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_06_success.csv,True,-4.16
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_07_success.csv,True,-13.88
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_08_success.csv,True,-2.08
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_09_failure_miss.csv,False,-8.14
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_10_failure_miss.csv,False,-16.43
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_11_success.csv,True,-2.42
+"Wrist, no plate cam",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_12_success.csv,True,-5.71
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025/per_trial/trial_01_failure_miss.csv,False,-17.8
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025/per_trial/trial_02_failure_miss.csv,False,-18.53
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025/per_trial/trial_03_failure_miss.csv,False,-18.02
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025/per_trial/trial_04_failure_miss.csv,False,-18.91
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025/per_trial/trial_05_failure_miss.csv,False,-19.28
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025/per_trial/trial_06_failure_miss.csv,False,-18.4
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025_b/per_trial/trial_01_failure_miss.csv,False,-17.83
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025_b/per_trial/trial_02_failure_jam.csv,False,-15.44
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025_b/per_trial/trial_03_failure_miss.csv,False,-18.43
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025_b/per_trial/trial_04_failure_miss.csv,False,-17.26
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025_b/per_trial/trial_05_failure_miss.csv,False,-19.33
+Wrist + plate cam,hardware/FER/rollouts/wrist_v1_arducam_ep025_b/per_trial/trial_06_failure_miss.csv,False,-1.92

@@ -1,0 +1,15 @@
+{
+ "lock_friction": 1.5,
+ "settle_s": 2.0,
+ "overrun_m": 0.005,
+ "hover_m": 0.0254,
+ "h_seat_m": -0.03760000000000004,
+ "z_range_m": 0.02,
+ "leg_stiffness_contracted": 100000.0,
+ "leg_stiffness_extended": 300.0,
+ "stiffness_mode": "extension",
+ "hover_force_N": 6.092387297157898e-07,
+ "hover_depth_mm": -25.41296117887174,
+ "push_force_N": 20.076320127300956,
+ "push_depth_mm": 30.071187421308405
+}

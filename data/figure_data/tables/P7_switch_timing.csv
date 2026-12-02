@@ -1,0 +1,27 @@
+kind,file,contact_to_stiffen_s,turned_to_soften_s
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0000.csv,1.1188000000000002,5.6068
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0001.csv,9.204199999999998,5.091099999999997
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0002.csv,8.447700000000001,7.6224000000000025
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0003.csv,5.6745,4.452400000000001
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0004.csv,4.949700000000001,6.241
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0005.csv,4.8191999999999995,5.4085
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0006.csv,2.7072000000000003,3.895599999999998
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0007.csv,2.389800000000001,4.851300000000002
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0008.csv,9.0397,11.186
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0009.csv,4.0573,6.1693
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0010.csv,5.3015,9.305499999999999
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0011.csv,4.884200000000001,5.4101
+operator (demos),hardware/FR3/demos/scheduled_stiffness/per_trial/ep0012.csv,2.6068,4.8824999999999985
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_04_r_08_success.csv,9.900000000000002,13.600000000000001
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_05_r_10_success.csv,5.800000000000001,12.199999999999996
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_06_r_11_success.csv,3.0,17.799999999999997
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_07_r_12_success.csv,2.700000000000001,18.799999999999997
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_08_r_15_success.csv,3.1999999999999993,12.0
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_09_r_16_success.csv,4.100000000000001,5.800000000000004
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_10_r_17_success.csv,5.5,10.600000000000001
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_11_r_18_success.csv,7.899999999999999,7.200000000000003
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_17_r_26_success.csv,6.0,7.700000000000003
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_20_r_30_success.csv,33.2,16.10000000000001
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_23_r_34_success.csv,14.5,11.200000000000003
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_25_r_36_success.csv,8.5,12.5
+policy (rollouts),hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_27_r_39_success.csv,44.8,9.699999999999996

@@ -1,0 +1,5 @@
+seed,cylinder_friction,result,success,time_s,ticks,peak_force_N,peak_moment_Nm,depth_mm,unlocked,unlocked_at_s,door_deg,n_switches,z_before_unlock,z_after_unlock,infer_ms,track_mm,episode
+35492827,0.4,opened,True,24.3,243,67.7,2.81,28.7,False,,15.1,1,1.0,,106.7,4.1,7
+1302740408,0.4,opened,True,13.6,136,79.8,5.17,28.8,False,,15.3,1,1.0,,104.9,5.0,13
+1566581935,0.4,timeout,False,40.0,400,12.1,0.52,11.7,False,,0.2,1,1.0,,105.6,4.8,15
+5880884,0.4,opened,True,14.4,144,38.4,2.88,29.2,False,,16.0,1,1.0,,103.0,4.6,23

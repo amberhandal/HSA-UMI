@@ -1,0 +1,5 @@
+group,condition,n,seated,peak_F_median_N,peak_F_p90_N,time_median_s,time_median_success_s
+demos,rigid,113,100,34.2,36.1,33.7,33.9
+demos,flexible,102,100,26.1,31.7,23.6,23.6
+rollouts,rigid,20,13,34.8,37.7,31.3,33.0
+rollouts,flexible,20,9,23.1,28.8,20.4,18.1

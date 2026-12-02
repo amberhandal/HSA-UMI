@@ -1,0 +1,7 @@
+set,robot,n,success,peak_F_median,peak_F_p90,dur_median_s,demos_per_hour
+rigid v1,FER,81,53,34.0,36.4,27.0,133.6
+rigid v2,FER,113,100,34.2,36.1,33.9,106.1
+wrist 360°,FER,102,100,26.1,31.7,23.6,152.4
+wrist 0°,FR3,80,80,31.8,34.7,28.8,124.8
+wrist 270°,FR3,11,11,25.1,27.5,26.9,133.7
+sched. 180°→0°,FR3,116,116,25.2,32.2,28.2,127.8

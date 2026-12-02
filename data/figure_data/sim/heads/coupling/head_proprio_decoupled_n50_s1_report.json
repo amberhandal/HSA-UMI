@@ -1,0 +1,28 @@
+{
+ "variant": "proprio",
+ "inputs": 100,
+ "train_episodes": 40,
+ "val_episodes": 10,
+ "val_mae": 0.036,
+ "val_mae_per_phase": {
+  "approach": 0.026,
+  "align": 0.074,
+  "insert": 0.04,
+  "hold": 0.103,
+  "turn": 0.029,
+  "push": 0.014,
+  "done": 0.02
+ },
+ "soften_timing_steps": {
+  "median": 2.5,
+  "p90_abs": 4.0
+ },
+ "stiffen_timing_steps": {
+  "median": -1.0,
+  "p90_abs": 2.0999999999999996
+ },
+ "wrist_mode": "command",
+ "hover": 0.0254,
+ "max_episodes": 50,
+ "seed": 1
+}
