@@ -1,0 +1,7 @@
+rollout,placement_id,dx_mm,dy_mm,dtheta_deg,outcome,failure_code,insertion_depth_mm,time_s,hsa_hours,notes,checkpoint,condition,bag,started_at
+1,P00,0,0,0,failure,miss,,34.1,,missed and continued to turn even when not in hole,arducam_ep025,wrist_extended,r_01,2026-10-29 10:48:02
+2,P00,0,0,0,failure,miss,,27.3,,missed and didnt recover; hsas deformed and key is not aligned,arducam_ep025,wrist_extended,r_01,2026-10-29 10:49:24
+3,P00,0,0,0,failure,miss,,16.1,,left keyhole and didnt recover; this was after realigning key with hole,arducam_ep025,wrist_extended,r_01,2026-10-29 10:51:42
+4,P00,0,0,0,failure,miss,,22.2,,key is very misaligned even after rehoming,arducam_ep025,wrist_extended,r_01,2026-10-29 10:53:04
+5,P00,0,0,0,failure,miss,,27.8,,"miss and no recovery, even after teleop realignment",arducam_ep025,wrist_extended,r_01,2026-10-29 10:55:48
+6,P00,0,0,0,failure,miss,,18.5,,failure to recover; key is even more misaligned,arducam_ep025,wrist_extended,r_01,2026-10-29 10:57:04

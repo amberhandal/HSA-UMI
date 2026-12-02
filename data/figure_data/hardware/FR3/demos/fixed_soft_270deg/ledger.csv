@@ -1,0 +1,12 @@
+episode,outcome,stopped_by,n_steps,duration_s,started_at,stored_at,condition,task_name,align_s,insert_s,hold_s,turn_s,push_s,tf_lookup_failures,stale_target_frames,wrench_age_median_ms,wrench_age_max_ms,wrench_missing_steps,notes
+0,success,operator,716,29.67,1795554273.7212958,2026-11-24T15:05:14-0600,wrist_extended,key_in_hole,6.01,4.22,1.29,14.45,3.4,14,0,0.6,10.9,0,
+1,success,operator,660,27.89,1795554357.749286,2026-11-24T15:06:36-0600,wrist_extended,key_in_hole,7.33,5.08,1.09,11.68,2.48,23,0,0.6,51.1,0,
+2,success,operator,556,23.76,1795554440.8384268,2026-11-24T15:07:54-0600,wrist_extended,key_in_hole,9.37,2.05,0.73,8.98,2.37,20,0,0.6,17.0,0,
+3,success,operator,620,25.74,1795554503.762543,2026-11-24T15:08:59-0600,wrist_extended,key_in_hole,5.28,4.42,0.53,12.61,2.61,20,0,0.6,9.5,0,
+4,success,operator,672,27.72,1795554571.4397721,2026-11-24T15:10:10-0600,wrist_extended,key_in_hole,6.76,5.21,0.63,12.25,2.67,9,0,0.6,11.0,0,
+5,success,operator,667,27.09,1795554800.3659692,2026-11-24T15:13:58-0600,wrist_extended,key_in_hole,6.37,4.48,0.66,12.3,3.04,9,0,0.6,10.6,0,
+6,success,operator,688,28.84,1795554905.3329947,2026-11-24T15:15:45-0600,wrist_extended,key_in_hole,11.09,3.5,0.92,11.05,2.11,25,0,0.6,13.6,0,
+7,success,operator,492,19.86,1795554986.1655962,2026-11-24T15:16:54-0600,wrist_extended,key_in_hole,5.58,2.34,0.52,8.81,2.31,10,0,0.6,9.5,0,
+8,success,operator,478,20.16,1795555055.3997867,2026-11-24T15:18:02-0600,wrist_extended,key_in_hole,3.17,2.48,0.46,11.05,2.8,6,0,0.6,10.4,0,
+9,success,operator,524,21.38,1795555226.6323123,2026-11-24T15:20:56-0600,wrist_extended,key_in_hole,4.78,2.37,0.89,10.92,2.21,11,0,0.6,15.1,0,
+10,success,operator,618,26.93,1795555329.8741817,2026-11-24T15:22:47-0600,wrist_extended,key_in_hole,12.94,2.18,0.76,8.94,1.85,16,0,0.7,18.4,0,

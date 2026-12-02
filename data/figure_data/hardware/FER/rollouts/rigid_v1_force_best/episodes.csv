@@ -1,0 +1,4 @@
+episode,outcome,duration_s,n_steps,max_stage,peak_force_N,median_force_N,stored_at,condition,notes
+0,failure,39.13,1134,0,19.5,2.5,2026-10-16T12:23:28-0500,force_ep012,
+1,failure,31.36,916,0,19.1,8.7,2026-10-16T12:24:39-0500,force_ep012,
+2,failure,10.81,296,0,22.9,1.5,2026-10-16T12:44:18-0500,force_ep012,

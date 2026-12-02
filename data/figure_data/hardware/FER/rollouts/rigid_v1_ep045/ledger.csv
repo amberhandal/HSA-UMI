@@ -1,0 +1,7 @@
+episode,outcome,stopped_by,n_steps,duration_s,started_at,stored_at,condition,task_name,insert_s,turn_s,open_s,tf_lookup_failures,stale_target_frames,wrench_age_median_ms,wrench_age_max_ms,wrench_missing_steps,notes
+0,failure,timeout,1251,45.0,1792089888.8639247,2026-10-15T13:45:39-0500,ep045,key_in_hole,45.0,0.0,0.0,99,33,0.5,4.9,0,
+1,failure,operator,829,29.32,1792089991.0969703,2026-10-15T13:47:04-0500,ep045,key_in_hole,29.32,0.0,0.0,51,54,0.5,3.3,0,
+2,success,operator,1059,35.29,1792090048.0642288,2026-10-15T13:48:08-0500,ep045,key_in_hole,35.29,0.0,0.0,0,41,0.5,2.9,0,
+3,failure,timeout,1279,44.97,1792090196.4643316,2026-10-15T13:50:47-0500,ep045,key_in_hole,44.97,0.0,0.0,70,480,0.5,2.1,0,
+4,success,operator,922,32.49,1792090315.463739,2026-10-15T13:52:32-0500,ep045,key_in_hole,32.49,0.0,0.0,53,127,0.5,3.6,0,
+5,success,operator,946,31.56,1792090378.9307983,2026-10-15T13:53:35-0500,ep045,key_in_hole,31.56,0.0,0.0,1,87,0.5,4.5,0,

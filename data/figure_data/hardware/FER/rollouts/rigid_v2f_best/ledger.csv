@@ -1,0 +1,21 @@
+rollout,placement_id,dx_mm,dy_mm,dtheta_deg,outcome,failure_code,insertion_depth_mm,time_s,hsa_hours,notes,checkpoint,condition,bag,started_at
+1,P00,0,0,0,failure,miss,,11.5,,offshoot and not recovering,v2f_best,rigid,r_01,2026-10-23 15:45:59
+2,P00,0,0,0,failure,miss,,19.8,,miss and no recovery,v2f_best,rigid,r_01,2026-10-23 15:47:08
+3,P00,0,0,0,success,,,25.3,,key minorly bent on open stage,v2f_best,rigid,r_01,2026-10-23 15:48:06
+4,P00,0,0,0,success,,,39.8,,struggles with opening door,v2f_best,rigid,r_01,2026-10-23 15:50:06
+5,P00,0,0,0,failure,miss,,31.1,,missed hole completely,v2f_best,rigid,r_01,2026-10-23 16:05:09
+6,P00,0,0,0,success,,,31.0,,,v2f_best,rigid,r_01,2026-10-23 16:06:11
+7,P00,0,0,0,success,,,43.5,,"missed keyhole but recovered, struggles to open door",v2f_best,rigid,r_01,2026-10-23 16:08:55
+8,P00,0,0,0,success,,,58.9,,missed but recovered,v2f_best,rigid,r_01,2026-10-23 16:10:24
+9,P00,0,0,0,success,,,31.5,,missed but recovered,v2f_best,rigid,r_01,2026-10-23 16:11:59
+10,P00,0,0,0,success,,,33.0,,,v2f_best,rigid,r_01,2026-10-23 16:13:19
+11,P00,0,0,0,failure,miss,,36.0,,touched keyhole but could not get it in,v2f_best,rigid,r_02,2026-10-25 17:29:07
+12,P00,0,0,0,success,,,19.9,,,v2f_best,rigid,r_02,2026-10-25 17:30:45
+13,P00,0,0,0,success,,,47.6,,,v2f_best,rigid,r_02,2026-10-25 17:31:48
+14,P00,0,0,0,success,,,33.9,,,v2f_best,rigid,r_02,2026-10-25 17:34:46
+15,P00,0,0,0,failure,miss,,20.0,,touched lock but missed,v2f_best,rigid,r_02,2026-10-25 17:35:46
+16,P00,0,0,0,failure,miss,,18.7,,touched lock,v2f_best,rigid,r_02,2026-10-25 17:36:59
+17,P00,0,0,0,success,,,22.2,,,v2f_best,rigid,r_02,2026-10-25 17:37:43
+18,P00,0,0,0,failure,miss,,52.0,,,v2f_best,rigid,r_02,2026-10-25 17:45:58
+19,P00,0,0,0,success,,,27.0,,,v2f_best,rigid,r_02,2026-10-25 17:47:13
+20,P00,0,0,0,success,,,43.8,,missed but recovered; once it touches keyhole it seems to finish the task each time,v2f_best,rigid,r_02,2026-10-25 17:48:40

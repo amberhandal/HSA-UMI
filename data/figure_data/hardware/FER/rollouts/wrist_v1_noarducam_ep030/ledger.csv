@@ -1,0 +1,21 @@
+rollout,placement_id,dx_mm,dy_mm,dtheta_deg,outcome,failure_code,insertion_depth_mm,time_s,hsa_hours,notes,checkpoint,condition,bag,started_at
+1,P00,0,0,0,failure,miss,,4.0,,fully missed,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:05:16
+2,P00,0,0,0,failure,"miss, hsas deform",,34.7,,hsas deformed,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:23:15
+3,P00,0,0,0,failure,miss,,9.8,,,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:44:49
+4,P00,0,0,0,failure,miss,,12.0,,miss no recovery; hsa deformation degrading performance,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:45:32
+5,P00,0,0,0,success,,,17.5,,had to realign key via teleop,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:48:24
+6,P00,0,0,0,success,,,16.2,,did not have to realign again,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:50:23
+7,P00,0,0,0,success,,,28.9,,missed but recovered,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:51:37
+8,P00,0,0,0,success,,,18.1,,deformation again after this trial but still will try next without alignment; key slightly off hole but compliance helped,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:52:49
+9,P00,0,0,0,failure,miss,,16.7,,strayed off key hole,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:54:22
+10,P00,0,0,0,failure,miss,,22.3,,strayed off key hole,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:55:21
+11,P00,0,0,0,success,,,21.4,,missed at first but found key hole; compliance seemed to help,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:56:09
+12,P00,0,0,0,success,,,16.2,,,noarducam_ep030,wrist_extended,r_01,2026-10-26 09:57:42
+13,P00,0,0,0,success,,,20.4,,missed but stayed on lock and recovered,noarducam_ep030,wrist_extended,r_01,2026-10-26 10:04:10
+14,P00,0,0,0,success,,,17.4,,"missed but key stayed on lock and recovered; deformation after trial, key is off center",noarducam_ep030,wrist_extended,r_01,2026-10-26 10:05:23
+15,P00,0,0,0,failure,miss,,20.5,,"key went off lock; fully extended gave too much compliance, key pushed onto lock then flung off course and policy could not recover",noarducam_ep030,wrist_extended,r_01,2026-10-26 10:06:56
+16,P00,0,0,0,failure,miss,,45.9,,went off lock and almost recovered but failed (went off lock again),noarducam_ep030,wrist_extended,r_01,2026-10-26 10:08:12
+17,P00,0,0,0,failure,miss,,25.3,,went off lock and did not recover,noarducam_ep030,wrist_extended,r_01,2026-10-26 10:09:57
+18,P00,0,0,0,failure,miss,,33.5,,went off lock and did not recover,noarducam_ep030,wrist_extended,r_01,2026-10-26 10:10:56
+19,P00,0,0,0,success,,,24.1,,started off center but successfully recovered,noarducam_ep030,wrist_extended,r_01,2026-10-26 10:11:51
+20,P00,0,0,0,failure,miss,,36.3,,key was near hole most of the time but could not recover,noarducam_ep030,wrist_extended,r_01,2026-10-26 10:13:04

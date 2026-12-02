@@ -1,0 +1,4 @@
+rollout,placement_id,dx_mm,dy_mm,dtheta_deg,outcome,failure_code,insertion_depth_mm,time_s,hsa_hours,notes,checkpoint,condition,bag,started_at,plate_rest_x_mm,plate_rest_y_mm,plate_rest_z_mm,plate_rest_rot_deg,plate_rest_ok
+1,P00,0,0,0,failure,miss,,8.1,,started offset at home and couldn't recover,plate_ep035,wrist_extended,r_01,2026-10-31 12:27:43,-2.5,0.7,-12.2,10.5,0
+2,P00,0,0,0,failure,miss,,11.3,,,plate_ep035,wrist_extended,r_01,2026-10-31 12:29:07,-5.1,0.6,-11.0,7.2,0
+3,P00,0,0,0,failure,miss,,16.0,,ending demos here,plate_ep035,wrist_extended,r_01,2026-10-31 12:30:35,-5.5,-0.6,-10.3,4.8,0

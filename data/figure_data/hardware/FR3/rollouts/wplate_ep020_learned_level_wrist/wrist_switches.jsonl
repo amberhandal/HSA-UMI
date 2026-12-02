@@ -1,0 +1,11 @@
+{"t": 201.402, "wall": 1796166722.1795, "from_level": null, "to_level": 3, "deg": 180.0, "value": 0.6555}
+{"t": 330.623, "wall": 1796166851.4007916, "from_level": null, "to_level": 3, "deg": 180.0, "value": 0.6649}
+{"t": 420.55, "wall": 1796166941.3274453, "from_level": null, "to_level": 3, "deg": 180.0, "value": 0.6719}
+{"t": 527.684, "wall": 1796167048.4617064, "from_level": null, "to_level": 3, "deg": 180.0, "value": 0.6582}
+{"t": 637.706, "wall": 1796167158.4834983, "from_level": null, "to_level": 3, "deg": 180.0, "value": 0.6673}
+{"t": 2083.085, "wall": 1796168603.862146, "from_level": null, "to_level": 1, "deg": 60.0, "value": 0.2229}
+{"t": 2086.36, "wall": 1796168607.1385155, "from_level": 1, "to_level": 2, "deg": 120.0, "value": 0.5495}
+{"t": 2094.55, "wall": 1796168615.327667, "from_level": 2, "to_level": 0, "deg": 0.0, "value": 0.0077}
+{"t": 2106.526, "wall": 1796168627.3033013, "from_level": 0, "to_level": 4, "deg": 270.0, "value": 0.994}
+{"t": 2237.305, "wall": 1796168758.0830293, "from_level": null, "to_level": 1, "deg": 60.0, "value": 0.2704}
+{"t": 2240.575, "wall": 1796168761.3528054, "from_level": 1, "to_level": 2, "deg": 120.0, "value": 0.4541}
