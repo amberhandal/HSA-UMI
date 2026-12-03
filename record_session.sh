@@ -67,10 +67,8 @@ CAMERA="${CAMERA:-ee_cam}"
 # what the policy sees are never rotated. The EE camera is mounted a quarter turn clockwise, so 90 shows the lock upright.
 VIEW_ROTATE="${VIEW_ROTATE:-$([ "$CAMERA" = ee_cam ] && echo 90 || echo 0)}"
 case "$CAMERA" in
-  ee_cam) CAMERA_SETTINGS="ee_cam exposure=$EXPOSURE white_balance=$WHITE_BALANCE saturation=$SATURATION blue_gain=$BLUE_GAIN"
-    DEFAULT_WRIST_DATA=data/key_in_hole/wrist_ee_cam/v1; DEFAULT_RIGID_DATA=data/key_in_hole/rigid_ee_cam/v1 ;;
-  realsense) CAMERA_SETTINGS=realsense
-    DEFAULT_WRIST_DATA=data/key_in_hole/wrist/v1; DEFAULT_RIGID_DATA=data/key_in_hole/rigid/v2 ;;
+  ee_cam) DEFAULT_WRIST_DATA=data/key_in_hole/wrist_ee_cam/v1; DEFAULT_RIGID_DATA=data/key_in_hole/rigid_ee_cam/v1 ;;
+  realsense) DEFAULT_WRIST_DATA=data/key_in_hole/wrist/v1; DEFAULT_RIGID_DATA=data/key_in_hole/rigid/v2 ;;
   *) echo "error: CAMERA=$CAMERA (ee_cam | realsense)" >&2; exit 1 ;;
 esac
 # Another arm = another dataset: FR3 demos go to data/key_in_hole/fr3_<...>.
@@ -102,6 +100,11 @@ WHITE_BALANCE="${WHITE_BALANCE:-${S_WB:-4600}}"
 SATURATION="${SATURATION:-${S_SAT:-90}}"          # 0-128, the camera's default 90
 BLUE_GAIN="${BLUE_GAIN:-${S_BG:-1.0}}"            # restamp_image multiplies the blue channel
 CAMERA_FROM="$([ -n "$S_EXP" ] && echo "from the folder's earlier demos" || echo "script defaults: new folder")"
+if [ "$CAMERA" = ee_cam ]; then
+  CAMERA_SETTINGS="ee_cam exposure=$EXPOSURE white_balance=$WHITE_BALANCE saturation=$SATURATION blue_gain=$BLUE_GAIN"
+else
+  CAMERA_SETTINGS=realsense
+fi
 
 # From inside tmux (e.g. a pane of the other session) attach would nest; switch the client instead.
 attach() { if [ -n "${TMUX:-}" ]; then exec tmux switch-client -t "$SESSION"; else exec tmux attach -t "$SESSION"; fi; }
