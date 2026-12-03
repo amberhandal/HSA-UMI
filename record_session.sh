@@ -159,7 +159,8 @@ BAG_CMD="n=1; while [ -e $DATA/bags/session_\$(printf %02d \$n) ]; do n=\$((n + 
 TELEOP_WRIST=""
 [ "$WRIST" = 1 ] && TELEOP_WRIST=" -p wrist.enabled:=true"
 TELEOP="ros2 run hsa_ros2 spacemouse_teleop --ros-args --params-file $TELEOP_YAML --params-file $FRAMES_YAML -p execute:=true -p max_pos_speed:=0.1 -p spacemouse.operator_facing:=$FACING$TELEOP_WRIST"
-UI_SCALE="${UI_SCALE:-2}"              # collect_ui window enlargement (the camera frame is small); text scales with it
+UI_SCALE="${UI_SCALE:-2.0}"
+case "$UI_SCALE" in *.*) ;; *) UI_SCALE="$UI_SCALE.0" ;; esac   # collect_ui declares display_scale as a double: 2 is refused, 2.0 is not              # collect_ui window enlargement (the camera frame is small); text scales with it
 COLLECT_UI="ros2 run hsa_ros2 collect_ui --ros-args -p rotate_deg:=$VIEW_ROTATE -p display_scale:=$UI_SCALE"
 # The teleop is silenced around the home: on the FR3's Humble controller manager nothing tells it the servo
 # controller was swapped out, and a stale target would pull the arm back the moment the servo re-activates.

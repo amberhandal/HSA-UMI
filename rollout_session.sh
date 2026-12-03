@@ -154,7 +154,8 @@ elif [ "$WRIST" = 1 ]; then WRIST_FLAGS=" send_wrist:=true"; fi
 # arm and the wrist between trials. The teleop and the client both drive the arm: the client line parks the teleop
 # while the policy runs and releases it on ^C. TELEOP=0: no window; the client starts camera0 itself.
 TELEOP="${TELEOP:-1}"
-UI_SCALE="${UI_SCALE:-2}"
+UI_SCALE="${UI_SCALE:-2.0}"
+case "$UI_SCALE" in *.*) ;; *) UI_SCALE="$UI_SCALE.0" ;; esac   # collect_ui declares display_scale as a double: 2 is refused, 2.0 is not
 VIEW_ROTATE="${VIEW_ROTATE:-$([ "$CAMERA" = ee_cam ] && echo 90 || echo 0)}"
 CAMERA_CMD="ros2 launch hsa_ros2 camera.launch.xml camera_type:=$CAMERA exposure:=$EXPOSURE white_balance:=$WHITE_BALANCE saturation:=$SATURATION blue_gain:=$BLUE_GAIN"
 VIEWER_CMD="ros2 run hsa_ros2 collect_ui --ros-args -p rotate_deg:=$VIEW_ROTATE -p display_scale:=$UI_SCALE"
