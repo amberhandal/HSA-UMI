@@ -1,7 +1,8 @@
 label,group,marker,color,force,success
 FER rigid mount,hardware rollouts (n=20),o,#6A4C93,34.7849,0.65
 FER wrist fixed soft,hardware rollouts (n=20),o,#7FB3E6,23.05255,0.45
-FR3 wrist scheduled (learned),hardware rollouts (n=20),o,#1FA187,29.175,0.5
+FR3 wrist scheduled (level learned),hardware rollouts (n=20),o,#1FA187,29.175,0.5
+FR3 wrist fixed stiff (stiff-demo policy),hardware rollouts (n=20),o,#2B2D73,34.43,0.85
 "sim v1 policy, learned",sim policies (n=30),s,#1FA187,21.5,0.6
 "sim v1 policy, frozen soft",sim policies (n=30),s,#7FB3E6,34.599999999999994,0.9
 "sim v1 policy, frozen home",sim policies (n=30),s,#3A6FB0,38.55,0.5

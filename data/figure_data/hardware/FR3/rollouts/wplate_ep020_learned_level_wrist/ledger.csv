@@ -1,6 +1,12 @@
-rollout,placement_id,dx_mm,dy_mm,dtheta_deg,outcome,failure_code,insertion_depth_mm,time_s,hsa_hours,notes,checkpoint,condition,bag,started_at,plate_rest_x_mm,plate_rest_y_mm,plate_rest_z_mm,plate_rest_rot_deg,plate_rest_ok,bag_matched
-1,P00,0,0,0,failure,miss,,55.2,,,wplate_ep020,learned_level_wrist,r_03,2026-12-01 17:15:41,-4.3,-7.7,-7.6,4.3,0,r_03
-2,P00,0,0,0,failure,miss,,61.0,,,wplate_ep020,learned_level_wrist,r_05,2026-12-01 17:17:28,-4.9,-7.9,-7.3,4.6,0,r_05
-3,P00,0,0,0,failure,miss,,67.5,,,wplate_ep020,learned_level_wrist,r_06,2026-12-01 17:19:18,-4.8,-7.9,-7.2,4.6,0,r_06
-4,P00,0,0,0,success,,,25.5,,,wplate_ep020,learned_level_wrist,r_07,2026-12-01 17:43:23,1.0,-0.9,1.5,2.9,0,r_07
-5,P00,0,0,0,failure,miss,,44.8,,,wplate_ep020,learned_level_wrist,r_09,2026-12-01 17:45:58,1.5,-0.6,1.2,3.0,0,r_09
+rollout,placement_id,dx_mm,dy_mm,dtheta_deg,outcome,failure_code,insertion_depth_mm,time_s,hsa_hours,notes,checkpoint,condition,bag,started_at,plate_rest_x_mm,plate_rest_y_mm,plate_rest_z_mm,plate_rest_rot_deg,plate_rest_ok,stall_s,bag_matched
+1,P00,0,0,0,failure,miss,,54.9,,,wplate_ep020,learned_level_wrist,r_03,2026-12-01 17:15:41,-4.3,-7.7,-7.6,4.3,0,0.0,r_03
+2,P00,0,0,0,failure,miss,,60.5,,,wplate_ep020,learned_level_wrist,r_05,2026-12-01 17:17:28,-4.9,-7.9,-7.3,4.6,0,0.0,r_05
+3,P00,0,0,0,failure,miss,,67.0,,,wplate_ep020,learned_level_wrist,r_06,2026-12-01 17:19:18,-4.8,-7.9,-7.2,4.6,0,0.0,r_06
+4,P00,0,0,0,success,,,24.6,,,wplate_ep020,learned_level_wrist,r_07,2026-12-01 17:43:23,1.0,-0.9,1.5,2.9,0,0.0,r_07
+5,P00,0,0,0,failure,miss,,44.7,,,wplate_ep020,learned_level_wrist,r_09,2026-12-01 17:45:58,1.5,-0.6,1.2,3.0,0,0.0,r_09
+6,P00,0,0,0,failure,jam,,46.9,,,wplate_ep020,learned_level_wrist,r_12,2026-12-02 13:37:56,0.6,-1.7,2.0,2.6,0,0.0,r_12
+7,P00,0,0,0,failure,jam,,31.0,,,wplate_ep020,learned_level_wrist,r_13,2026-12-02 13:40:16,0.4,-1.3,1.9,2.5,0,0.0,r_13
+8,P00,0,0,0,failure,jam,,29.9,,,wplate_ep020,learned_level_wrist,r_16,2026-12-02 13:45:31,0.7,-1.5,2.0,2.7,0,0.0,r_16
+9,P00,0,0,0,failure,jam,,38.7,,,wplate_ep020,learned_level_wrist,r_18,2026-12-02 13:46:42,2.0,-1.3,2.1,3.0,0,0.0,r_17
+10,P00,0,0,0,failure,jam,,23.7,,,wplate_ep020,learned_level_wrist,r_18,2026-12-02 13:51:29,1.1,-1.2,1.8,2.9,0,0.0,r_18
+11,P00,0,0,0,failure,jam,,21.1,,,wplate_ep020,learned_level_wrist,r_19,2026-12-02 13:56:23,0.8,-1.5,1.8,2.8,0,0.0,r_19

@@ -50,13 +50,15 @@ def P1_table_demos_matched():
 
 ROLLOUT_SETS = [('FER rigid mount', FER / 'rollouts/rigid_v2f_best/ledger.csv', 'rigid_v2f_best', C['rigid']),
                 ('FER wrist fixed soft', FER / 'rollouts/wrist_v1_noarducam_ep030/ledger.csv', 'wrist_v1_noarducam_ep030', C['soft']),
-                ('FR3 wrist scheduled\n(level learned)', FR3 / 'rollouts/v2f_ep025_learned_level/ledger.csv', 'v2f_ep025_learned_level', C['scheduled'])]
+                ('FR3 wrist scheduled\n(level learned)', FR3 / 'rollouts/v2f_ep025_learned_level/ledger.csv', 'v2f_ep025_learned_level', C['scheduled']),
+                ('FR3 wrist fixed stiff\n(stiff-demo policy)', FR3 / 'rollouts/stiff_f_ep015_wrist_stiff_0deg/ledger.csv', 'stiff_f_ep015_wrist_stiff_0deg', C['stiff'])]
+FR3_SETS = ROLLOUT_SETS[2:]
 def ledger(path, n=20):
     l = pd.read_csv(path).sort_values('rollout').head(n); l['code'] = l.failure_code.fillna('').astype(str).str.split(',').str[0].str.strip()
     l.loc[l.outcome == 'success', 'code'] = 'success'; return l
 
 def P2_hardware_rollouts_n20():
-    fig, ax = plt.subplots(figsize=(7, 4)); srcs = []
+    fig, ax = plt.subplots(figsize=(8.5, 4)); srcs = []
     for i, (label, path, _, _) in enumerate(ROLLOUT_SETS):
         l = ledger(path); srcs.append(path); n = len(l); b = 0
         for k in ['success', 'miss', 'jam', 'timeout']:
@@ -64,7 +66,7 @@ def P2_hardware_rollouts_n20():
             if v: ax.bar(i, v / n, bottom=b, color=OUTCOME[k], width=0.55, label=k if i == 0 or k not in ax.get_legend_handles_labels()[1] else None); ax.text(i, b + v / n / 2, f'{k} {v}', ha='center', va='center', color='white', fontsize=9); b += v / n
         s = (l.code == 'success').sum(); ax.text(i, 1.02, f'{s}/{n}', ha='center', fontweight='bold')
     ax.set_xticks(range(len(ROLLOUT_SETS))); ax.set_xticklabels([r[0] for r in ROLLOUT_SETS], fontsize=9); ax.set_ylim(0, 1.12); ax.set_ylabel('fraction of 20 trials'); ax.set_title('Policy rollouts on hardware, first 20 trials per condition')
-    done(fig, 'P2_hardware_rollouts_n20', 'P2_hardware_rollouts_n20', srcs, 'Diffusion-policy rollouts, first 20 trials of each hardware condition. FER conditions use the FER key-in-lock task (success = seated); FR3 scheduled uses the door task (success = unlocked and pushed open).', 'first 20 trials per condition')
+    done(fig, 'P2_hardware_rollouts_n20', 'P2_hardware_rollouts_n20', srcs, 'Diffusion-policy rollouts, first 20 trials of each hardware condition. FER conditions use the FER key-in-lock task (success = seated); the FR3 conditions use the door task (success = unlocked and pushed open): the scheduled-demo policy with its level applied, and the fixed-stiff-demo policy holding 0 deg.', 'first 20 trials per condition')
 
 def P3_rollout_force_traces_n20():
     fig, ax = plt.subplots(figsize=(7.5, 4)); srcs = []; grid = np.arange(0, 45, 0.2)
@@ -76,11 +78,12 @@ def P3_rollout_force_traces_n20():
         for f in sorted(glob.glob(str(FER / f'rollouts/{key}/per_trial/trial_*.csv')), key=lambda p: int(pathlib.Path(p).name.split('_')[1]))[:20]:
             d = pd.read_csv(f); srcs.append(f); series.append((d.t_s.values, d.force_N_zeroed.values))
         band(series, color, label)
-    series = []
-    for f in sorted(glob.glob(str(FR3 / 'rollouts/v2f_ep025_learned_level/per_trial/trial_*.csv')), key=lambda p: int(pathlib.Path(p).name.split('_')[1]))[:20]:
-        d = pd.read_csv(f); srcs.append(f); moving = d.index[d.depth_along_key_mm.abs() > 1]; t0 = max(d.t_s[moving[0]] - 1.0, 0) if len(moving) else 0
-        bias = d.force_N[d.t_s < t0 + 0.5].median() if t0 > 0.5 else d.force_N.iloc[:5].median(); series.append((d.t_s.values - t0, (d.force_N - bias).clip(lower=0).values))
-    band(series, C['scheduled'], 'FR3 wrist scheduled (level learned)')
+    for label, _, key, color in FR3_SETS:
+        series = []
+        for f in sorted(glob.glob(str(FR3 / f'rollouts/{key}/per_trial/trial_*.csv')), key=lambda p: int(pathlib.Path(p).name.split('_')[1]))[:20]:
+            d = pd.read_csv(f); srcs.append(f); moving = d.index[d.depth_along_key_mm.abs() > 1]; t0 = max(d.t_s[moving[0]] - 1.0, 0) if len(moving) else 0
+            bias = d.force_N[d.t_s < t0 + 0.5].median() if t0 > 0.5 else d.force_N.iloc[:5].median(); series.append((d.t_s.values - t0, (d.force_N - bias).clip(lower=0).values))
+        band(series, color, label.replace('\n', ' '))
     ax.set_xlabel('time from first motion (s)'); ax.set_ylabel('|external force| at the flange (N)'); ax.set_ylim(0); ax.legend(fontsize=8); ax.set_title('Contact force during rollouts, median and interquartile band')
     done(fig, 'P3_rollout_force_traces_n20', 'P3_rollout_force_traces_n20', srcs, 'Median and interquartile band of |F| over the first 20 trials per condition, all outcomes. FER traces are from the bags at 100 Hz, zeroed before each trial; FR3 traces at 10 Hz, bias before first motion removed.', 'first 20 trials per condition')
 
@@ -150,10 +153,11 @@ def P8_success_vs_force():
     for label, path, key, color in ROLLOUT_SETS[:2]:
         l = ledger(path); srcs.append(path); g = pf[pf.label.str.startswith('rigid v2f_best' if 'rigid' in key else 'wrist_extended noarducam')].head(20)
         pts.append(dict(label=label.replace('\n', ' '), group='hardware rollouts (n=20)', marker='o', color=color, force=g.peak_flange_N.median(), success=(l.code == 'success').mean()))
-    l = ledger(ROLLOUT_SETS[2][1]); srcs.append(ROLLOUT_SETS[2][1]); peaks = []
-    for f in sorted(glob.glob(str(FR3 / 'rollouts/v2f_ep025_learned_level/per_trial/trial_*.csv')), key=lambda p: int(pathlib.Path(p).name.split('_')[1]))[:20]:
-        d = pd.read_csv(f); peaks.append(d.force_N.max()); srcs.append(f)
-    pts.append(dict(label='FR3 wrist scheduled (learned)', group='hardware rollouts (n=20)', marker='o', color=C['scheduled'], force=np.median(peaks), success=(l.code == 'success').mean()))
+    for label, path, key, color in FR3_SETS:
+        l = ledger(path); srcs.append(path); peaks = []
+        for f in sorted(glob.glob(str(FR3 / f'rollouts/{key}/per_trial/trial_*.csv')), key=lambda p: int(pathlib.Path(p).name.split('_')[1]))[:20]:
+            d = pd.read_csv(f); peaks.append(d.force_N.max()); srcs.append(f)
+        pts.append(dict(label=label.replace('\n', ' '), group='hardware rollouts (n=20)', marker='o', color=color, force=np.median(peaks), success=(l.code == 'success').mean()))
     for ver, runs in {'v1': ('sim_door_v1', 'sim_door_v1_zsoft', 'sim_door_v1_zfrozen'), 'v3': ('fixedlock_policy_v3final', 'fixedlock_zsoft_v3final', 'fixedlock_zhome_v3final')}.items():
         for run, (cond, color) in zip(runs, [('learned', C['scheduled']), ('frozen soft', C['soft']), ('frozen home', C['home'])]):
             f = ROOT / f'sim/policy_conditions/{run}/episodes.csv'; srcs.append(f); d = pd.read_csv(f).head(30)
@@ -164,7 +168,7 @@ def P8_success_vs_force():
     df = pd.DataFrame(pts); df.to_csv(TABLES / 'P8_success_vs_force.csv', index=False)
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
     OFF = {'sim expert, fixed_soft': (-6, -11, 'right'), 'sim v3 policy, learned': (0, -11, 'center'), 'sim expert, soft_insert_home_turn': (5, 3, 'left'), 'sim expert, fixed_home': (-6, -3, 'right'),
-           'sim v1 policy, learned': (6, 3, 'left'), 'FR3 wrist scheduled (learned)': (0, -12, 'center'), 'sim v1 policy, frozen home': (6, 3, 'left'), 'FER wrist fixed soft': (6, -3, 'left'), 'sim expert, fixed_stiff': (-6, -3, 'right'),
+           'sim v1 policy, learned': (6, 3, 'left'), 'FR3 wrist scheduled (level learned)': (6, 3, 'left'), 'FR3 wrist fixed stiff (stiff-demo policy)': (6, 3, 'left'), 'sim v1 policy, frozen home': (6, 3, 'left'), 'FER wrist fixed soft': (-6, -10, 'right'), 'sim expert, fixed_stiff': (-6, -3, 'right'),
            'sim v3 policy, frozen soft': (-6, 3, 'right'), 'sim v3 policy, frozen home': (6, 3, 'left'), 'sim v1 policy, frozen soft': (6, 3, 'left'), 'FER rigid mount': (6, 3, 'left')}
     for _, r in df.iterrows():
         dx, dy, ha = OFF.get(r.label, (4, 4, 'left')); ax.scatter(r.force, r.success, marker=r.marker, color=r.color, s=70, edgecolor='white', zorder=3); ax.annotate(r.label, (r.force, r.success), (dx, dy), textcoords='offset points', fontsize=6.5, color=C['ink'], ha=ha)
