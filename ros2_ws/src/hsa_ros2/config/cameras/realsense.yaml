@@ -1,0 +1,8 @@
+# Per-camera overrides for camera_type:=realsense, loaded after recorder.yaml (record_session.sh) and inference.yaml
+# (inference.launch.xml): the RealSense datasets were recorded with this photon -> stamp latency, so their demos and
+# rollouts keep it. latency.camera is the recorder's name, latency.gopro the policy client's; keep them equal.
+/**:
+  ros__parameters:
+    latency:
+      camera: 0.030
+      gopro: 0.030

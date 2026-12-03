@@ -38,14 +38,18 @@ import numpy as np
 import rclpy
 import rclpy.time
 import tf2_ros
-from geometry_msgs.msg import Pose, PoseArray
+from geometry_msgs.msg import Pose, PoseArray, PoseStamped, WrenchStamped
+
+from polyumi_ros2.chunk_blend import blend_chunk
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from foxglove_msgs.msg import RawAudio
 from sensor_msgs.msg import CompressedImage, Image, JointState
-from std_msgs.msg import Float32
+from scipy.spatial.transform import Rotation
+from std_msgs.msg import Bool, Float32
 from tf2_ros import ConnectivityException, ExtrapolationException, LookupException  # type: ignore[attr-defined]
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -66,6 +70,14 @@ from polyumi_inference import Observation, TransportError, WireFormatError
 from polyumi_inference.client import PolicyClient
 
 from polyumi_ros2.gripper_map import aperture_from_joint_state, policy_to_robot_width, robot_to_policy_width
+from polyumi_ros2.hsa_wrist import (
+    KEY_WRIST_IMAGE,
+    PLATE_KEYS,
+    WRIST_STATE_FIELDS,
+    plate_arrays,
+    resize_camera1_rgb,
+    wrist_state_arrays,
+)
 from polyumi_ros2.target_chunk import CONSUMER_HINT, TargetChunkPublisher, pose_array
 from polyumi_ros2.temporal_ensemble import TemporalEnsembler
 
@@ -154,6 +166,13 @@ class PolicyClientNode(Node):
         # but does NOT publish target poses unless execute_motion is explicitly enabled.
         # Planning params (group, velocity scaling) live on the NUC bridge, not here.
         self.declare_parameter('execute_motion', False)
+        # Cross-fade this many of each new chunk's first waypoints from the previous chunk's path (chunk_blend.py),
+        # so a re-plan never steps the controller's reference. 0 = publish chunks as predicted.
+        self.declare_parameter('chunk_blend_steps', 0)
+        self.declare_parameter('chunk_blend_mode', 'rotation')  # rotation | position | both
+        self._chunk_blend = int(self.get_parameter('chunk_blend_steps').value)
+        self._chunk_blend_mode = str(self.get_parameter('chunk_blend_mode').value)
+        self._prev_chunk: tuple | None = None  # (due times [N], poses [N,7]) of the last published arm chunk
         # Viz-only preview: publish every commanded chunk as a PoseArray on
         # /polyumi/target_poses_preview regardless of execute_motion, so the motion can be seen in
         # Foxglove/RViz without the arm moving (the streaming controller subscribes only to the
@@ -246,6 +265,29 @@ class PolicyClientNode(Node):
         # Vista family, every member of which indexes obs['finger_rgb'] and obs['mic_0']
         # unconditionally — see the fork's docs/SENSOR_PROCESSING.md.
         self.declare_parameter('send_tactile', False)
+        # Force input for checkpoints trained with robot0_ext_wrench (task=hsa_umi_force): the Franka
+        # external wrench, sampled at each frame's capture instant exactly as the HSA recorder stores it
+        # (newest sample at or before stamp - latency.gopro).
+        self.declare_parameter('send_wrench', False)
+        self.declare_parameter('wrench_topic', '/franka_robot_state_broadcaster/external_wrench_in_base_frame')
+        self.declare_parameter('max_wrench_age_s', 0.1)
+        # The HSA wrist, for checkpoints trained with task=hsa_umi_wrist: the wrist state
+        # (robot0_wrist_*), the plate pose (robot0_plate_*) and the baseplate camera (camera1_rgb),
+        # each sampled at the frame's capture instant the way the recorder stores it
+        # (polyumi_ros2.hsa_wrist). The wrist stack must be running and extended as in the demos;
+        # send_wrist needs hsa_wrist_msgs from the wrist workspace sourced.
+        self.declare_parameter('send_wrist', False)
+        self.declare_parameter('wrist_state_topic', '/hsa/wrist/state')
+        self.declare_parameter('max_wrist_age_s', 0.1)
+        self.declare_parameter('send_plate', False)
+        self.declare_parameter('plate_pose_topic', '/platform_pose')
+        self.declare_parameter('plate_visible_topic', '/platform_tag_visible')
+        # Older than this (tags lost): the pose is held and robot0_plate_visible is 0, as recorded.
+        self.declare_parameter('max_plate_age_s', 0.2)
+        self.declare_parameter('send_camera1', False)
+        self.declare_parameter('camera1_topic', '/tracking_cam/image_raw')
+        self.declare_parameter('max_camera1_age_s', 0.2)
+        self.declare_parameter('latency.camera1', 0.0)
         self.declare_parameter('finger_image_topic', '/pi/camera/image/compressed')
         self.declare_parameter('audio_topic', '/pi/audio/raw')
         # Rows of `mic_0` per request — the policy's `audio_obs_horizon`. THIS MUST MATCH THE
@@ -306,6 +348,7 @@ class PolicyClientNode(Node):
             'proprio': self.get_parameter('latency.proprio').get_parameter_value().double_value,
             'arm_exec': self.get_parameter('latency.arm_exec').get_parameter_value().double_value,
             'gripper_exec': self.get_parameter('latency.gripper_exec').get_parameter_value().double_value,
+            'camera1': self.get_parameter('latency.camera1').get_parameter_value().double_value,
             'gripper': self.get_parameter('latency.gripper').get_parameter_value().double_value,
         }
         self._ee_pose_buffer_s = self.get_parameter('buffers.ee_pose_s').get_parameter_value().double_value
@@ -359,6 +402,30 @@ class PolicyClientNode(Node):
 
         # --- Tactile state (only populated when send_tactile is on) ---
         self._send_tactile = self.get_parameter('send_tactile').get_parameter_value().bool_value
+        self._send_wrench = self.get_parameter('send_wrench').get_parameter_value().bool_value
+        self._max_wrench_age_s = self.get_parameter('max_wrench_age_s').get_parameter_value().double_value
+        # (stamp_s, wrench6), newest last; ~1 kHz, so sized for the same window as the pose buffer.
+        self._wrench_history: deque = deque(maxlen=max(100, int(self._ee_pose_buffer_s * 1000)))
+        self._wrench_lock = threading.Lock()
+        # --- HSA wrist channels (only populated when the send_* flags are on) ---
+        self._send_wrist = self.get_parameter('send_wrist').get_parameter_value().bool_value
+        self._max_wrist_age_s = self.get_parameter('max_wrist_age_s').get_parameter_value().double_value
+        # (stamp_s, {key: (6,)}) at 100 Hz, newest last.
+        self._wrist_history: deque = deque(maxlen=max(50, int(self._ee_pose_buffer_s * 150)))
+        self._wrist_lock = threading.Lock()
+        self._send_plate = self.get_parameter('send_plate').get_parameter_value().bool_value
+        self._max_plate_age_s = self.get_parameter('max_plate_age_s').get_parameter_value().double_value
+        # (stamp_s, pose6) at the detector's rate; the visible flag is the newest value of its topic.
+        self._plate_history: deque = deque(maxlen=max(50, int(self._ee_pose_buffer_s * 150)))
+        self._plate_visible = False
+        self._plate_lock = threading.Lock()
+        self._send_camera1 = self.get_parameter('send_camera1').get_parameter_value().bool_value
+        self._max_camera1_age_s = self.get_parameter('max_camera1_age_s').get_parameter_value().double_value
+        # (stamp, resized frame) for the baseplate camera, like _image_history; its newest stamp joins
+        # _observation_instant so every channel describes the same moment.
+        self._camera1_history: deque = deque(maxlen=max(8, int(self._ee_pose_buffer_s * 130)))
+        self._latest_camera1_stamp: rclpy.time.Time | None = None
+        self._camera1_lock = threading.Lock()
         self._n_audio_rows = self.get_parameter('n_audio_rows').get_parameter_value().integer_value
         self._max_finger_age_s = self.get_parameter('max_finger_age_s').get_parameter_value().double_value
         # -1 stands in for finger_camera.yaml's `null`, i.e. the frame's own edge.
@@ -470,6 +537,57 @@ class PolicyClientNode(Node):
             10,
             callback_group=MutuallyExclusiveCallbackGroup(),
         )
+        if self._send_wrench:
+            self.create_subscription(
+                WrenchStamped,
+                self.get_parameter('wrench_topic').get_parameter_value().string_value,
+                self._wrench_cb,
+                50,
+                callback_group=MutuallyExclusiveCallbackGroup(),
+            )
+        if self._send_wrist:
+            try:
+                from hsa_wrist_msgs.msg import WristState
+            except ImportError as e:
+                raise RuntimeError(
+                    'send_wrist needs hsa_wrist_msgs: source the wrist workspace '
+                    '(~/hsa-ws/wrist_control/odrive_ros_ws/install/setup.bash) in this terminal'
+                ) from e
+            self.create_subscription(
+                WristState,
+                self.get_parameter('wrist_state_topic').get_parameter_value().string_value,
+                self._wrist_cb,
+                20,
+                callback_group=MutuallyExclusiveCallbackGroup(),
+            )
+        if self._send_plate:
+            plate_group = MutuallyExclusiveCallbackGroup()
+            self.create_subscription(
+                PoseStamped,
+                self.get_parameter('plate_pose_topic').get_parameter_value().string_value,
+                self._plate_cb,
+                20,
+                callback_group=plate_group,
+            )
+            self.create_subscription(
+                Bool,
+                self.get_parameter('plate_visible_topic').get_parameter_value().string_value,
+                self._plate_visible_cb,
+                20,
+                callback_group=plate_group,
+            )
+        if self._send_camera1:
+            # Its own group: 3 MB raw frames at up to 120 Hz must not queue behind the control tick.
+            camera1_topic = self.get_parameter('camera1_topic').get_parameter_value().string_value
+            if camera1_topic.endswith('/compressed'):
+                self.create_subscription(
+                    CompressedImage, camera1_topic, self._camera1_compressed_cb, 1,
+                    callback_group=MutuallyExclusiveCallbackGroup(),
+                )  # fmt: skip
+            else:
+                self.create_subscription(
+                    Image, camera1_topic, self._camera1_cb, 1, callback_group=MutuallyExclusiveCallbackGroup()
+                )
         if self._send_tactile:
             # Both on their own callback groups for the reason the gripper has one: audio arrives
             # in a steady stream that must not be serialised behind a control tick, or the ring
@@ -505,6 +623,28 @@ class PolicyClientNode(Node):
         # late makes every wrt_start pose in the episode wrong, where a late inference tick just
         # runs open-loop one tick longer.
         self._pending_reset: np.ndarray | None = None
+        # The demos' start pose (base frame: xyz m + rotation vector rad) and how far from it an episode may start.
+        # The policy observes its orientation relative to the episode start, so a trial begun off the taught home
+        # is out of distribution before it moves. All zeros = no check.
+        self.declare_parameter('start_pose_ref', [0.0] * 6)
+        self.declare_parameter('start_pose_tol_mm', 15.0)
+        self.declare_parameter('start_pose_tol_deg', 5.0)
+        # True: an episode outside the tolerance does not start (no /reset, no chunks) until the arm is homed within
+        # it; False: it starts with an error in the log, as before.
+        self.declare_parameter('start_pose_refuse', True)
+        self._start_ref = np.asarray(self.get_parameter('start_pose_ref').value, dtype=float)
+        # The home service latches the taught TCP pose here (fr3_home_service home_pose_topic); when it arrives it
+        # replaces start_pose_ref, so teaching a new home never needs a config edit. '' = parameter only.
+        self.declare_parameter('start_pose_topic', '/polyumi/home_pose')
+        start_pose_topic = self.get_parameter('start_pose_topic').get_parameter_value().string_value
+        self._start_ref_source = 'start_pose_ref parameter'
+        if start_pose_topic:
+            self.create_subscription(
+                PoseStamped,
+                start_pose_topic,
+                self._on_home_pose,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
         self._pending_cv = threading.Condition()
         self._stopping = False
         self._infer_thread = threading.Thread(target=self._inference_worker, name='policy_infer', daemon=True)
@@ -522,6 +662,12 @@ class PolicyClientNode(Node):
             mode += f' via {self._target_pub.topic_name}'
         preview = 'on (/polyumi/target_poses_preview)' if self._publish_preview else 'off'
         self.get_logger().info(f'policy_client_node started — server: {self._url} — mode: {mode} — preview: {preview}')
+        if self._send_wrist or self._send_plate or self._send_camera1:
+            self.get_logger().info(
+                f'HSA wrist channels: wrist={"on" if self._send_wrist else "off"} '
+                f'plate={"on" if self._send_plate else "off"} camera1={"on" if self._send_camera1 else "off"} '
+                '(the wrist stack must be up and extended as in the demos)'
+            )
         stride_interval = self._steps_per_inference * self._action_dt
         tau_s = self.get_parameter('temporal_ensemble_tau_s').get_parameter_value().double_value
         # Worth saying out loud either way: with it on, the commanded chunk is not what the model
@@ -769,6 +915,12 @@ class PolicyClientNode(Node):
         if image_stamp is None:
             return None
         instants = [image_stamp - Duration(seconds=self._latency['gopro'])]
+        if self._send_camera1:
+            with self._camera1_lock:
+                camera1_stamp = self._latest_camera1_stamp
+            if camera1_stamp is None:
+                return None
+            instants.append(camera1_stamp - Duration(seconds=self._latency['camera1']))
         if self._send_tactile:
             with self._latest_finger_lock:
                 finger_stamp = self._latest_finger_stamp
@@ -939,7 +1091,24 @@ class PolicyClientNode(Node):
                     self._warn_throttled(f'Finger frame {age:.3f}s stale (limit {self._max_finger_age_s}s)')
                 else:
                     finger = candidate
-        self._obs_buffer.append((image, agent_pos, finger))
+        t_capture_s = (image_stamp - Duration(seconds=self._latency['gopro'])).nanoseconds * 1e-9
+        wrench = self._wrench_at(t_capture_s) if self._send_wrench else None
+        # The wrist channels, each as the recorder paired it with this frame. None marks a missing
+        # sample; the request below is skipped rather than sent with a hole.
+        wrist = self._wrist_at(t_capture_s) if self._send_wrist else None
+        plate = self._plate_at(t_capture_s) if self._send_plate else None
+        camera1 = None
+        if self._send_camera1:
+            with self._camera1_lock:
+                found = self._frame_at(self._camera1_history, t_obs, self._latency['camera1'])
+            if found is not None:
+                camera1_stamp, candidate = found
+                age = (self.get_clock().now() - camera1_stamp).nanoseconds / 1e9
+                if age > self._max_camera1_age_s:
+                    self._warn_throttled(f'camera1 frame {age:.3f}s stale (limit {self._max_camera1_age_s}s)')
+                else:
+                    camera1 = candidate
+        self._obs_buffer.append((image, agent_pos, finger, wrench, wrist, plate, camera1))
         if len(self._obs_buffer) < self._n_obs_steps:
             self._warn_throttled(f'Observation buffer filling ({len(self._obs_buffer)}/{self._n_obs_steps})')
             return
@@ -947,6 +1116,8 @@ class PolicyClientNode(Node):
         # First full observation marks the episode start: tell the server the start pose once
         # (used for robot0_eef_rot_axis_angle_wrt_start). Retried on failure until it lands.
         if not self._episode_reset_done:
+            if not self._start_pose_ok(agent_pos):
+                return
             self._submit_reset(agent_pos)
 
         # Receding-horizon stride: only the every-steps_per_inference-th tick actually runs
@@ -969,6 +1140,39 @@ class PolicyClientNode(Node):
             'camera0_rgb': np.stack([entry[0] for entry in self._obs_buffer]),
             'agent_pos': np.stack([entry[1] for entry in self._obs_buffer]),
         }
+        if self._send_wrench:
+            wrenches = [entry[3] for entry in self._obs_buffer]
+            if any(w is None for w in wrenches):
+                self._warn_throttled(
+                    f'Skipping inference: no wrench sample within {self._max_wrench_age_s}s of a frame '
+                    '(is the franka_robot_state_broadcaster up?)'
+                )
+                return
+            channels['robot0_ext_wrench'] = np.stack(wrenches).astype(np.float32)
+        if self._send_wrist:
+            samples = [entry[4] for entry in self._obs_buffer]
+            if any(w is None for w in samples):
+                self._warn_throttled(
+                    f'Skipping inference: no wrist state within {self._max_wrist_age_s}s of a frame '
+                    '(is wrist_state_publisher up?)'
+                )
+                return
+            # Every wrist column goes on the wire; the server keeps the ones the checkpoint trained on.
+            for key in WRIST_STATE_FIELDS:
+                channels[key] = np.stack([w[key] for w in samples]).astype(np.float32)
+        if self._send_plate:
+            samples = [entry[5] for entry in self._obs_buffer]
+            if any(p is None for p in samples):
+                self._warn_throttled('Skipping inference: no plate pose yet (platform zero set, tags in view?)')
+                return
+            for key in PLATE_KEYS:
+                channels[key] = np.stack([p[key] for p in samples]).astype(np.float32)
+        if self._send_camera1:
+            frames = [entry[6] for entry in self._obs_buffer]
+            if any(frame is None for frame in frames):
+                self._warn_throttled('Skipping inference: no fresh camera1 frame for every step')
+                return
+            channels[KEY_WRIST_IMAGE] = np.stack(frames)
         if self._send_tactile:
             # Both tactile channels are all-or-nothing for a request: the Vista family indexes
             # them unconditionally, and the wire format deliberately refuses a partial frame
@@ -989,6 +1193,107 @@ class PolicyClientNode(Node):
         )
         # t_obs: the instant every channel above describes, i.e. what action[0] targets.
         self._submit_inference(obs, t_obs)
+
+    def _wrench_cb(self, msg: WrenchStamped) -> None:
+        """Buffer one external-wrench sample (force then torque) under its header stamp."""
+        w = msg.wrench
+        sample = np.array([w.force.x, w.force.y, w.force.z, w.torque.x, w.torque.y, w.torque.z])
+        with self._wrench_lock:
+            self._wrench_history.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, sample))
+
+    def _wrench_at(self, t_capture_s: float) -> np.ndarray | None:
+        """
+        Newest wrench stamped at or before ``t_capture_s``, or None if none is within max_wrench_age_s.
+
+        The recorder pairs each frame with the same sample (a zero-order hold, not interpolation), so
+        training and inference see the force at the same delay relative to the image.
+        """
+        with self._wrench_lock:
+            history = list(self._wrench_history)
+        for stamp, sample in reversed(history):
+            if stamp <= t_capture_s:
+                return sample if t_capture_s - stamp <= self._max_wrench_age_s else None
+        return None
+
+    @staticmethod
+    def _held_at(history: deque, lock: threading.Lock, t_capture_s: float):
+        """Newest ``(stamp_s, sample)`` in ``history`` stamped at or before ``t_capture_s`` as ``(sample, age_s)``, or None."""
+        with lock:
+            items = list(history)
+        for stamp, sample in reversed(items):
+            if stamp <= t_capture_s:
+                return sample, t_capture_s - stamp
+        return None
+
+    def _wrist_cb(self, msg) -> None:
+        """Buffer one WristState as the recorder's per-axis columns, under its header stamp."""
+        with self._wrist_lock:
+            self._wrist_history.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, wrist_state_arrays(msg)))
+
+    def _wrist_at(self, t_capture_s: float) -> dict | None:
+        """The wrist columns at the capture instant (zero-order hold, as recorded), or None if none is fresh."""
+        found = self._held_at(self._wrist_history, self._wrist_lock, t_capture_s)
+        if found is None or found[1] > self._max_wrist_age_s:
+            return None
+        return found[0]
+
+    def _plate_cb(self, msg: PoseStamped) -> None:
+        """Buffer the plate's pose in platform_zero as [pos, rotvec], under its header stamp."""
+        q = msg.pose.orientation
+        pose6 = np.concatenate(
+            [
+                [msg.pose.position.x, msg.pose.position.y, msg.pose.position.z],
+                Rotation.from_quat([q.x, q.y, q.z, q.w]).as_rotvec(),
+            ]
+        )
+        with self._plate_lock:
+            self._plate_history.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, pose6))
+
+    def _plate_visible_cb(self, msg: Bool) -> None:
+        with self._plate_lock:
+            self._plate_visible = bool(msg.data)
+
+    def _plate_at(self, t_capture_s: float) -> dict | None:
+        """
+        The plate keys at the capture instant, exactly as the recorder stores them.
+
+        The newest pose at or before the instant is used even when old (the recorder holds it), and
+        robot0_plate_visible is 1 only when that pose is within max_plate_age_s and the tags are seen.
+        None only before any pose at all: a policy fed NaN is not a policy.
+        """
+        found = self._held_at(self._plate_history, self._plate_lock, t_capture_s)
+        if found is None:
+            return None
+        pose6, age = found
+        with self._plate_lock:
+            visible = self._plate_visible
+        return plate_arrays(pose6, age <= self._max_plate_age_s and visible)
+
+    def _camera1_store(self, frame_rgb: np.ndarray, stamp) -> None:
+        resized = resize_camera1_rgb(frame_rgb)
+        with self._camera1_lock:
+            self._latest_camera1_stamp = rclpy.time.Time.from_msg(stamp)
+            self._camera1_history.append((self._latest_camera1_stamp, resized))
+
+    def _camera1_cb(self, msg: Image) -> None:
+        """Resize a baseplate-camera frame to camera1_rgb (whole frame, no crop) and cache it with its stamp."""
+        if msg.encoding not in ('rgb8', 'bgr8', 'mono8'):
+            self._warn_throttled(f'camera1: unsupported image encoding {msg.encoding!r}')
+            return
+        if msg.encoding == 'mono8':
+            img = np.repeat(np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, 1), 3, axis=2)
+        else:
+            img = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, 3)
+            if msg.encoding == 'bgr8':
+                img = img[:, :, ::-1]
+        self._camera1_store(img, msg.header.stamp)
+
+    def _camera1_compressed_cb(self, msg: CompressedImage) -> None:
+        bgr = cv2.imdecode(np.frombuffer(msg.data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if bgr is None:
+            self._warn_throttled(f'camera1: could not decode a compressed frame (format={msg.format!r})')
+            return
+        self._camera1_store(bgr[:, :, ::-1], msg.header.stamp)
 
     def _lookup_agent_pos(self, image_stamp: rclpy.time.Time) -> np.ndarray | None:
         """
@@ -1195,6 +1500,43 @@ class PolicyClientNode(Node):
             self._pending_reset = agent_pos
             self._pending_cv.notify()
 
+    def _on_home_pose(self, msg: PoseStamped) -> None:
+        """Take the home service's taught TCP pose as the start-pose reference (base frame xyz + rotation vector)."""
+        p, q = msg.pose.position, msg.pose.orientation
+        ref = np.concatenate([[p.x, p.y, p.z], Rotation.from_quat([q.x, q.y, q.z, q.w]).as_rotvec()])
+        if not np.allclose(ref, self._start_ref, atol=1e-6):
+            self._start_ref = ref
+            self._start_ref_source = msg.header.frame_id + ' pose from the home service'
+            self.get_logger().info(f'start-pose reference from the home service: {np.round(ref, 4).tolist()}')
+
+    def _start_pose_ok(self, agent_pos) -> bool:
+        """
+        Whether the episode may start from `agent_pos`: within start_pose_tol of the demos' start (start_pose_ref).
+
+        Out of tolerance it logs an error (throttled: this runs every tick until the arm is homed) and, with
+        start_pose_refuse, returns False so no /reset is sent and no chunk published. No reference set: always True.
+        """
+        if self._start_ref.shape != (6,) or not np.any(self._start_ref):
+            return True
+        pos = np.asarray(agent_pos[:3], dtype=float)
+        rot = Rotation.from_quat(np.asarray(agent_pos[3:7], dtype=float))
+        d_mm = float(np.linalg.norm(pos - self._start_ref[:3]) * 1e3)
+        d_deg = float(np.degrees(np.linalg.norm((Rotation.from_rotvec(self._start_ref[3:]).inv() * rot).as_rotvec())))
+        tol_mm = float(self.get_parameter('start_pose_tol_mm').value)
+        tol_deg = float(self.get_parameter('start_pose_tol_deg').value)
+        msg = (f"episode start pose is {d_mm:.0f} mm / {d_deg:.1f} deg from the demos' start "
+               f'(tolerance {tol_mm:.0f} mm / {tol_deg:.0f} deg)')
+        if d_mm > tol_mm or d_deg > tol_deg:
+            if bool(self.get_parameter('start_pose_refuse').value):
+                self._warn_throttled(f'{msg}: NOT STARTING — home the arm (/polyumi/home); the episode then starts')
+                return False
+            self.get_logger().error(f'{msg}: HOME THE ARM before this trial, or the policy starts out of distribution')
+        else:
+            # Once per episode in practice: the check runs every tick until /reset lands, and a server that is down
+            # would otherwise print this line at the control rate.
+            self.get_logger().info(msg, throttle_duration_sec=10.0)
+        return True
+
     def _submit_inference(self, obs: Observation, t_obs: rclpy.time.Time) -> None:
         """
         Leave an observation for the inference worker, replacing any it has not started yet.
@@ -1390,11 +1732,21 @@ class PolicyClientNode(Node):
                     f'Nothing is subscribed to {self._target_pub.topic_name}; the arm will not '
                     f'move. Needs: {CONSUMER_HINT}'
                 )
+            anchor = t_obs - Duration(seconds=self._latency_act)
+            arm_actions = np.asarray(arm_actions, dtype=float)
+            if self._chunk_blend > 0:
+                due = anchor.nanoseconds * 1e-9 + (n_stale_arm + np.arange(len(arm_actions))) * self._action_dt
+                if self._prev_chunk is not None and self._prev_chunk[0][-1] >= due[0]:
+                    prev_due, prev_poses = self._prev_chunk
+                    arm_actions = blend_chunk(
+                        prev_due, prev_poses, due, arm_actions, self._chunk_blend, self._chunk_blend_mode
+                    )
+                self._prev_chunk = (due, arm_actions[:, :7].copy())
             self._target_pub.publish(
                 [self._action_to_pose(action) for action in arm_actions],
                 dt=self._action_dt,
                 first_index=n_stale_arm,
-                stamp=(t_obs - Duration(seconds=self._latency_act)).to_msg(),
+                stamp=anchor.to_msg(),
             )
         if self._gripper_pub is not None and len(grip_actions):
             self._gripper_pub.publish(

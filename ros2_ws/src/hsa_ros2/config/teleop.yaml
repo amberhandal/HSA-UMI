@@ -6,8 +6,7 @@
   ros__parameters:
     control_hz: 50.0               # ticks per second. After a release the target still moves for one to two ticks
                                    # (20-40 ms at 50 Hz, 100-200 ms at 10 Hz). Does not set the recorder's data rate.
-    base_frame: fer_link0          # the FER's base link (fr3_link0 on an FR3)
-    tcp_frame: hsa_tcp             # the HSA wrist plate (neutral servo pose), published by the arm bringup
+                                   # base_frame / tcp_frame: config/robots/<robot>.yaml (add it with --params-file)
     execute: false                 # false = preview only.  Set true ONLY when the controller is active.
     chunk_len: 6                   # waypoints per chunk: the target, then 5 more along the puck's velocity (120 ms of
                                    # cover at 50 Hz if a chunk is late; a hold would stop the reference every tick)
@@ -18,21 +17,33 @@
     max_rot_speed: 0.15            # rad/s at full puck deflection
 
     workspace:                     # base-frame box the TCP target is clipped to
-      # Sized for the bare flange and well inside the FER's 0.855 m reach: a target the arm cannot reach
-      # has the controller pushing at full clip force. Re-derive when the wrist goes on: its plate sits
-      # PLATE_HEIGHT_Z (0.15 m) beyond the flange, so x_max can grow by about that much.
-      x_min: 0.25
-      x_max: 0.72
-      y_min: -0.35
-      y_max: 0.35
-      z_min: 0.05
-      z_max: 0.5
+      # Only a clip on the target, not a reach or collision check: the arm cannot follow a target outside its
+      # reach, and the impedance controller then drives a joint into its limit until the robot's position-limit
+      # (or self-collision) reflex stops everything. x reaches past the FER's comfortable range at both ends
+      # (near the base, and beyond ~0.85 m from the shoulder at z 0.33): approach those edges slowly.
+      x_min: -0.05
+      x_max: 1.02
+      y_min: -0.65
+      y_max: 0.65
+      z_min: -0.10
+      z_max: 0.80
 
     input_source: spacemouse       # spacemouse | fake_sine | none
     spacemouse:
-      deadzone: 0.0
-      rotation_button: 0           # left button held -> rotation mode (translation locked)
-      z_button: 1                  # right button held -> vertical motion allowed
+      deadzone: 0.05               # puck noise/offset below this is ignored (a bumped puck drifts otherwise)
+      operator_facing: '-x'        # you stand in front of the robot facing its base; legacy = old UMI mapping;
+                                   # key = look down the key: push/pull = key toward/away from the hole (level),
+                                   # left/right = across the image, up/down = base z, twist unchanged
+      rotation_style: tool_twist   # x/y/z + knob twist (spins the key about its axis); base = old button modes
+      z_needs_button: false        # up/down without holding the z button
+      twist_sign: -1.0             # knob twist direction; 1.0 spins the other way
+      swing_deadzone: 0.3          # key mode: tilt left/right past this swings the key about world z (door)
+      swing_sign: 1.0              # -1.0 if tilting right swings the key to the left
+      rotation_button: 0           # left button HELD -> rotation mode (tilts rotate about the base axes, translation locked), as on the FER
+      z_button: 1                  # right button HELD -> vertical motion allowed (inert while z_needs_button is false)
+      stiff_button: 0              # left button TAPPED -> one level stiffer; both buttons -> home
+      soft_button: 1               # right button TAPPED -> one level softer
+      hold_s: 0.35                 # a press released within this is a tap (level), longer is a hold (mode)
     fake_sine:
       period_s: 6.0
       amplitude: 0.4
@@ -41,9 +52,15 @@
       enabled: false               # publish /hsa/target_servo every tick
       setpoint_rad: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]         # "soft" / neutral setpoint
       stiff_setpoint_rad: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 'x' key toggles to this one
+      state_topic: /hsa/wrist/state    # WristState: the ramp starts from the wrist's last command / measured extension
+      ramp_deg_per_s: 120.0         # a level change is ramped at this rate (the ODrive node steps otherwise)
+      levels_deg: [0.0, 60.0, 120.0, 180.0, 270.0]   # contracted / extra stiff / stiff / home / soft (fully extended): keys 6 / 7 / 8 / 9 pick the top four (9 = softest); left button = one level stiffer (down to 0), right = one softer, both = home
+    wrist_level_topic: /hsa/wrist_level   # the commanded level as 0..1 (angle / top angle): the recorder's action gripper slot
 
+    stage_names: [align, insert, hold, turn, push]   # the sim expert's subtasks (door_oracle phases); keys 1-5 select them, Space advances
     recorder_service_prefix: /hsa_recorder
     teleop_target_topic: /hsa/teleop_target
     stage_topic: /hsa/stage
     wrist_target_topic: /hsa/target_servo
+    wrist_command_topic: /hsa_odrive_control/joint_commands   # the ODrive wrist (wrist_control); keys 7/8/9 publish the level in degrees here
     preview_topic: /polyumi/target_poses_preview

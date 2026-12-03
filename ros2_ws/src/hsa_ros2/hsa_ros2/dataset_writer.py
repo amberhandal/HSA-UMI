@@ -14,12 +14,39 @@ from __future__ import annotations
 
 import json
 import pathlib
+import tempfile
 import time
 import zipfile
 
 import numpy as np
 import zarr
 from numcodecs import Blosc
+
+# The wrist's keys and conversions are shared with the policy client, so recorded and served arrays
+# come from one definition (polyumi_ros2.hsa_wrist, pure numpy).
+from polyumi_ros2.hsa_wrist import (  # noqa: F401  (re-exported under this module's names)
+    KEY_PLATE_POS,
+    KEY_PLATE_ROT,
+    KEY_PLATE_VISIBLE,
+    KEY_WRIST_AXIS_STATE,
+    KEY_WRIST_BUS_I,
+    KEY_WRIST_BUS_V,
+    KEY_WRIST_CMD,
+    KEY_WRIST_ERRORS,
+    KEY_WRIST_EXT,
+    KEY_WRIST_FET_TEMP,
+    KEY_WRIST_IMAGE,
+    KEY_WRIST_IQ,
+    KEY_WRIST_IQ_SETPOINT,
+    KEY_WRIST_MOTOR_POS,
+    KEY_WRIST_MOTOR_TEMP,
+    KEY_WRIST_MOTOR_VEL,
+    KEY_WRIST_TORQUE,
+    KEY_WRIST_TORQUE_TARGET,
+    WRIST_STATE_FIELDS,
+    resize_camera1_rgb,
+    wrist_state_arrays,
+)
 
 #: zstd level 5 with byte shuffle.
 COMPRESSOR = Blosc(cname='zstd', clevel=5, shuffle=Blosc.SHUFFLE)
@@ -37,10 +64,11 @@ KEY_GRIPPER = 'robot0_gripper_width'  # 0.0 until a gripper exists (the sampler 
 KEY_START = 'robot0_demo_start_pose'  # the episode's first [pos, rotvec], repeated every step
 KEY_END = 'robot0_demo_end_pose'  # the episode's last [pos, rotvec], repeated every step
 KEY_ACTION = 'action'  # commanded teleop target [pos, rotvec, gripper]
-KEY_WRIST_POS = 'robot0_wrist_servo'  # servo positions (rad), when the wrist is on
-KEY_WRIST_CUR = 'robot0_wrist_current'  # servo currents (A), when the wrist is on
 KEY_WRENCH = 'robot0_ext_wrench'  # Franka external wrench, when enabled
-KEY_STAGE = 'stage'  # space-bar stage counter
+# The ODrive HSA wrist (wrist.enabled), the plate (plate.enabled) and the baseplate camera
+# (wrist_camera.enabled): robot0_wrist_*, robot0_plate_* and camera1_rgb, imported above.
+KEY_SCENE_IMAGE = 'camera2_rgb'  # the fixed scene camera (scene_camera.enabled), 224x224 like camera0
+KEY_STAGE = 'stage'  # subtask index (stage_names), set by the teleop keys 1..N / Space
 KEY_TIME = 'timestamp'  # capture instant, wall-clock seconds
 
 #: Keys every episode must carry, with their per-step shape and dtype.
@@ -57,10 +85,28 @@ REQUIRED_KEYS = {
 }
 #: Keys that are present only when the corresponding stream is enabled.
 OPTIONAL_KEYS = {
-    KEY_WRIST_POS: ((6,), np.float32),
-    KEY_WRIST_CUR: ((6,), np.float32),
     KEY_WRENCH: ((6,), np.float32),
+    **{
+        k: ((6,), np.float32)
+        for k in (
+            KEY_WRIST_EXT, KEY_WRIST_CMD, KEY_WRIST_MOTOR_POS, KEY_WRIST_MOTOR_VEL, KEY_WRIST_TORQUE,
+            KEY_WRIST_TORQUE_TARGET, KEY_WRIST_IQ, KEY_WRIST_IQ_SETPOINT, KEY_WRIST_BUS_V, KEY_WRIST_BUS_I,
+            KEY_WRIST_FET_TEMP, KEY_WRIST_MOTOR_TEMP,
+        )
+    },  # fmt: skip
+    KEY_WRIST_ERRORS: ((6,), np.int64),
+    KEY_WRIST_AXIS_STATE: ((6,), np.int64),
+    KEY_PLATE_POS: ((3,), np.float32),
+    KEY_PLATE_ROT: ((3,), np.float32),
+    KEY_PLATE_VISIBLE: ((1,), np.int64),
+    KEY_WRIST_IMAGE: ((IMAGE_SIZE, IMAGE_SIZE, 3), np.uint8),
+    KEY_SCENE_IMAGE: ((IMAGE_SIZE, IMAGE_SIZE, 3), np.uint8),
 }
+
+
+def resize_wrist_rgb(img: np.ndarray, size: int = IMAGE_SIZE) -> np.ndarray:
+    """The baseplate camera frame on the policy grid: ``polyumi_ros2.hsa_wrist.resize_camera1_rgb``."""
+    return resize_camera1_rgb(img, size)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -102,6 +148,49 @@ def latest_before(times: np.ndarray, values: np.ndarray, t: float) -> np.ndarray
 # ----------------------------------------------------------------------------------------------
 # Episode assembly
 # ----------------------------------------------------------------------------------------------
+
+
+#: Default subtask names, indexed by the ``stage`` value (teleop keys 1..N set them). Task configs override
+#: this with the ``stage_names`` parameter; the recorder writes the list into every sidecar.
+DEFAULT_STAGE_NAMES = ('align', 'insert', 'hold', 'turn', 'push')  # the sim expert's phases (door_oracle); keys 1-5
+
+
+def stage_index(stage: int | str, names) -> int:
+    """Resolve a stage given as an index or a name (case-insensitive) against ``names``."""
+    if isinstance(stage, int) or str(stage).lstrip('-').isdigit():
+        return int(stage)
+    lowered = [str(n).lower() for n in names]
+    try:
+        return lowered.index(str(stage).lower())
+    except ValueError:
+        raise ValueError(f'unknown stage {stage!r}; expected an index or one of {list(names)}') from None
+
+
+def stage_segments(stages: np.ndarray) -> list[tuple[int, int, int]]:
+    """Return ``(stage, start, end)`` for each contiguous run of one stage value (``end`` exclusive)."""
+    stages = np.asarray(stages).reshape(-1)
+    if stages.size == 0:
+        return []
+    cuts = np.flatnonzero(np.diff(stages)) + 1
+    starts = np.concatenate([[0], cuts])
+    ends = np.concatenate([cuts, [stages.size]])
+    return [(int(stages[a]), int(a), int(b)) for a, b in zip(starts, ends)]
+
+
+def slice_episode(arrays: dict[str, np.ndarray], start: int, end: int) -> dict[str, np.ndarray]:
+    """
+    Cut steps ``[start, end)`` out of an assembled episode as an episode of its own.
+
+    The start/end pose broadcasts are recomputed for the slice, so pose features relative to the episode
+    start (``*_wrt_start``) refer to the start of the subtask, not of the whole demonstration.
+    """
+    out = {k: np.asarray(v[start:end]) for k, v in arrays.items()}
+    n = end - start
+    pose0 = np.concatenate([out[KEY_POS][0], out[KEY_ROT][0]]).astype(np.float32)
+    pose1 = np.concatenate([out[KEY_POS][-1], out[KEY_ROT][-1]]).astype(np.float32)
+    out[KEY_START] = np.repeat(pose0[None], n, axis=0)
+    out[KEY_END] = np.repeat(pose1[None], n, axis=0)
+    return out
 
 
 def assemble_episode(steps: list[dict]) -> dict[str, np.ndarray]:
@@ -254,21 +343,90 @@ class ReplayBufferWriter:
         path.write_text(json.dumps(record, indent=2, default=str))
         return path
 
-    def export_zip(self, out_path: str | pathlib.Path | None = None) -> pathlib.Path:
+    def episode_outcomes(self) -> list[str]:
         """
-        Pack the directory store into a ``.zarr.zip`` readable by ``zarr.ZipStore`` / ``UmiDataset``.
+        Return each episode's outcome from its sidecar: 'success' or 'failure'.
 
+        Episodes without a sidecar or without the field (recorded before outcomes existed) count as successes.
+        """
+        out = []
+        for i in range(self.n_episodes):
+            f = self.output_dir / 'episodes' / f'episode_{i:04d}.json'
+            try:
+                out.append(str(json.loads(f.read_text()).get('outcome', 'success')))
+            except (OSError, ValueError):
+                out.append('success')
+        return out
+
+    def export_zip(
+        self,
+        out_path: str | pathlib.Path | None = None,
+        episodes: list[int] | None = None,
+        stage: int | None = None,
+        min_steps: int = 2,
+    ) -> pathlib.Path:
+        """
+        Pack the store into a ``.zarr.zip`` readable by ``zarr.ZipStore`` / ``UmiDataset``.
+
+        ``episodes`` keeps only those episode indices (copied into a temporary store first); None keeps all.
+        ``stage`` exports only the frames labelled with that subtask: every contiguous run of it becomes an
+        episode of its own (runs shorter than ``min_steps`` are skipped).
         The zip holds the store's *contents* at its root (``.zgroup``, ``data/...``); a top-level folder inside
         the zip would break ZipStore. Chunks are already Blosc-compressed, so the zip itself stores them uncompressed.
         """
         out = pathlib.Path(out_path) if out_path else self.output_dir / f'{self.output_dir.name}.zarr.zip'
-        tmp = out.with_suffix(out.suffix + '.tmp')
-        with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
-            for f in sorted(self.zarr_path.rglob('*')):
-                if f.is_file():
-                    zf.write(f, f.relative_to(self.zarr_path).as_posix())
-        tmp.replace(out)
-        return out
+        if stage is None and (episodes is None or list(episodes) == list(range(self.n_episodes))):
+            return _zip_store(self.zarr_path, out)
+        episodes = list(range(self.n_episodes)) if episodes is None else list(episodes)
+        with tempfile.TemporaryDirectory(dir=self.output_dir, prefix='.export_') as tmp:
+            subset = ReplayBufferWriter(tmp, attrs=dict(self.meta.attrs))
+            ends = self.episode_ends
+            starts = np.concatenate([[0], ends[:-1]])
+            source = []
+            for i in episodes:
+                a, b = int(starts[i]), int(ends[i])
+                arrays = {k: self.data[k][a:b] for k in self.keys()}
+                if stage is None:
+                    subset.add_episode(arrays)
+                    source.append([int(i), 0, b - a])
+                    continue
+                for value, s0, s1 in stage_segments(arrays[KEY_STAGE]):
+                    if value == stage and s1 - s0 >= min_steps:
+                        subset.add_episode(slice_episode(arrays, s0, s1))
+                        source.append([int(i), s0, s1])
+            if subset.n_episodes == 0:
+                raise ValueError(f'no episode has a stage-{stage} segment of at least {min_steps} steps')
+            subset.meta.attrs['source_episodes'] = [r[0] for r in source]
+            subset.meta.attrs['source_segments'] = source  # [episode, start_step, end_step] per exported episode
+            if stage is not None:
+                subset.meta.attrs['stage'] = int(stage)
+            return _zip_store(subset.zarr_path, out)
+
+
+def _zip_store(zarr_path: pathlib.Path, out: pathlib.Path) -> pathlib.Path:
+    """Zip a directory store's contents (not the folder itself) into ``out``, atomically."""
+    tmp = out.with_suffix(out.suffix + '.tmp')
+    with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+        for f in sorted(zarr_path.rglob('*')):
+            if f.is_file():
+                zf.write(f, f.relative_to(zarr_path).as_posix())
+    tmp.replace(out)
+    return out
+
+
+def open_replay_buffer(path: str | pathlib.Path) -> zarr.Group:
+    """
+    Open a dataset read-only.
+
+    ``path`` is a session directory (its ``replay_buffer.zarr``), the zarr directory itself, or an
+    exported ``.zarr.zip``.
+    """
+    p = pathlib.Path(path).expanduser()
+    if p.is_dir() and (p / 'replay_buffer.zarr').exists():
+        p = p / 'replay_buffer.zarr'
+    if p.suffix == '.zip':
+        return zarr.group(zarr.ZipStore(str(p), mode='r'))
+    return zarr.open_group(str(p), mode='r')
 
 
 def open_zip_summary(zip_path: str | pathlib.Path) -> str:

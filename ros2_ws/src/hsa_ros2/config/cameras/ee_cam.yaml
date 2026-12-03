@@ -1,0 +1,4 @@
+# Per-camera overrides for camera_type:=ee_cam, loaded after recorder.yaml (record_session.sh) and inference.yaml
+# (inference.launch.xml). Empty: those files' defaults are the EE Arducam's (latency.camera / latency.gopro 0.040).
+/**:
+  ros__parameters: {}
