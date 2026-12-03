@@ -5,7 +5,8 @@
 #     ./record_session.sh                                   # into data/key_in_hole/wrist_ee_cam/v1, condition wrist_extended
 #     ./record_session.sh data/key_in_hole/wrist_ee_cam/v2 wrist_extended   # another dataset folder / condition
 #     WRIST=0 ./record_session.sh                           # no wrist window, no wrist streams: data/key_in_hole/rigid_ee_cam/v1
-#     EXPOSURE=150 WHITE_BALANCE=5000 ./record_session.sh   # EE camera settings (100 us units / kelvin; 0 = auto)
+#     EXPOSURE=150 WHITE_BALANCE=5000 ./record_session.sh   # EE camera settings (100 us units / kelvin; 0 = auto); default: the
+#                                                           #   folder's earlier demos' settings (sidecar camera0_settings), else 100 / 4600
 #     WHITE_BALANCE=2800 BLUE_GAIN=1.3 SATURATION=70 ./record_session.sh   # bluer than the camera alone; saturation 0-128
 #     UI_SCALE=3 ./record_session.sh                        # bigger collect_ui window (default 2x the camera frame)
 #     VIEW_ROTATE=0 ./record_session.sh                     # collect_ui view rotation (0 / 90 / -90 / 180; default 90 for ee_cam)
@@ -58,11 +59,10 @@ WRIST="${WRIST:-1}"
 # The baseplate Arducam OV9281 by its stable path: /dev/videoN moves whenever another camera enumerates first.
 WRIST_CAM="${WRIST_CAM:-/dev/v4l/by-id/usb-Arducam_Technology_Co.__Ltd._Arducam_OV9281_USB_Camera_UC762-video-index0}"
 # camera0: ee_cam (the colour Arducam on the end effector) or realsense (the scene camera). A dataset holds one.
+# Its exposure / white balance / saturation / blue gain default to what the dataset's earlier demos were recorded
+# with (the first sidecar's camera0_settings), so a resumed set stays consistent; EXPOSURE= etc. override, and the
+# script defaults apply to a new folder. Set below DATA.
 CAMERA="${CAMERA:-ee_cam}"
-EXPOSURE="${EXPOSURE:-100}"
-WHITE_BALANCE="${WHITE_BALANCE:-4600}"
-SATURATION="${SATURATION:-90}"          # 0-128, the camera's default 90
-BLUE_GAIN="${BLUE_GAIN:-1.0}"           # restamp_image multiplies the blue channel; >1 bluer than 2800 K reaches
 # collect_ui only: turn the view (degrees, counter-clockwise positive, so -90 = clockwise). The recorded images and
 # what the policy sees are never rotated. The EE camera is mounted a quarter turn clockwise, so 90 shows the lock upright.
 VIEW_ROTATE="${VIEW_ROTATE:-$([ "$CAMERA" = ee_cam ] && echo 90 || echo 0)}"
@@ -87,6 +87,21 @@ else
 fi
 DATA="${DATA%/}"
 NAME="$(echo "$DATA" | sed 's|^data/||; s|/|_|g')"   # data/key_in_hole/rigid/v2 -> key_in_hole_rigid_v2
+SIDECAR="$(ls "$DATA"/episodes/episode_*.json 2>/dev/null | head -1)"
+S_EXP=""; S_WB=""; S_SAT=""; S_BG=""
+if [ -n "$SIDECAR" ]; then
+  read -r S_EXP S_WB S_SAT S_BG < <(python3 - "$SIDECAR" <<'PY'
+import json, re, sys
+d = dict(re.findall(r'(\w+)=([\d.]+)', json.load(open(sys.argv[1])).get('camera0_settings', '')))
+print(d.get('exposure', ''), d.get('white_balance', ''), d.get('saturation', ''), d.get('blue_gain', ''))
+PY
+)
+fi
+EXPOSURE="${EXPOSURE:-${S_EXP:-100}}"
+WHITE_BALANCE="${WHITE_BALANCE:-${S_WB:-4600}}"
+SATURATION="${SATURATION:-${S_SAT:-90}}"          # 0-128, the camera's default 90
+BLUE_GAIN="${BLUE_GAIN:-${S_BG:-1.0}}"            # restamp_image multiplies the blue channel
+CAMERA_FROM="$([ -n "$S_EXP" ] && echo "from the folder's earlier demos" || echo "script defaults: new folder")"
 
 # From inside tmux (e.g. a pane of the other session) attach would nest; switch the client instead.
 attach() { if [ -n "${TMUX:-}" ]; then exec tmux switch-client -t "$SESSION"; else exec tmux attach -t "$SESSION"; fi; }
@@ -228,7 +243,7 @@ fi
 cat <<EOF
 
 Session '$SESSION' is up: $DATA (condition $CONDITION, $EXISTING demo notes already there), bag $BAG.
-  robot:=$ROBOT (frames $FRAMES) | camera0: $CAMERA_SETTINGS (roll out with the same: CAMERA / EXPOSURE / WHITE_BALANCE / SATURATION / BLUE_GAIN on rollout_session.sh) | scene camera: $([ "$SCENE" = 1 ] && echo "RealSense -> camera2_rgb" || echo off)
+  robot:=$ROBOT (frames $FRAMES) | camera0: $CAMERA_SETTINGS [$CAMERA_FROM] (roll out with the same: CAMERA / EXPOSURE / WHITE_BALANCE / SATURATION / BLUE_GAIN on rollout_session.sh) | scene camera: $([ "$SCENE" = 1 ] && echo "RealSense -> camera2_rgb" || echo off)
 $([ "$WRIST" = 1 ] && echo "  wrist:   wrist stack: Enter (sudo password) | joint gui: Enter -> Enable, Set Zero Here, Extend Fully | topics check: Enter")
   record:  camera running | recorder: Enter | session bag: Enter (optional; ^C after the last demo)
   operate: teleop: Enter once 'pgrep' above it is empty | collect_ui running | shell
