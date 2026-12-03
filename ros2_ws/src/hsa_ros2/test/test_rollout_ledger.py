@@ -6,18 +6,29 @@ from hsa_ros2 import rollout_ledger as rl
 
 
 def test_trial_clock_runs_from_the_first_chunk_to_the_mark_and_counts_stalls():
-    """A pause over idle_gap_s is a stall inside the trial, not a new trial; the time is first chunk to mark."""
-    c = rl.TrialClock(idle_gap_s=3.0)
+    """A pause over idle_gap_s but under restart_gap_s is a stall inside the trial; the time is first chunk to mark."""
+    c = rl.TrialClock(idle_gap_s=3.0, restart_gap_s=10.0)
     assert c.state(0.0) == 'waiting'
     assert c.on_chunk(10.0) is True
     assert c.on_chunk(10.8) is False
     assert c.chunks == 2 and c.state(11.0) == 'running'
     assert c.state(15.0) == 'stalled'
-    assert c.on_chunk(20.0) is False and c.start == 10.0 and c.chunks == 3
-    assert abs(c.stall_s - 9.2) < 1e-9 and c.stalls == 1
-    assert c.on_chunk(20.5) is False and c.stalls == 1
+    assert c.on_chunk(18.0) is False and c.start == 10.0 and c.chunks == 3
+    assert abs(c.stall_s - 7.2) < 1e-9 and c.stalls == 1
+    assert c.on_chunk(18.5) is False and c.stalls == 1
     assert abs(c.mark(28.5) - 18.5) < 1e-9
     assert c.state(28.5) == 'waiting' and c.mark(30.0) == 0.0 and c.stall_s == 0.0
+
+
+def test_trial_clock_restarts_after_a_long_pause():
+    """Chunks that trickle in after the key, then a home and a relaunch: the relaunch is the trial, not the trickle."""
+    c = rl.TrialClock(idle_gap_s=3.0, restart_gap_s=10.0)
+    c.on_chunk(10.0)
+    c.mark(20.0)
+    assert c.on_chunk(20.5) is True  # the old client's last chunk after the key
+    assert c.on_chunk(21.2) is False
+    assert c.on_chunk(80.0) is True and c.start == 80.0 and c.chunks == 1 and c.stall_s == 0.0
+    assert abs(c.mark(100.0) - 20.0) < 1e-9
 
 
 def test_trial_clock_clear_discards_an_unmarked_trial():

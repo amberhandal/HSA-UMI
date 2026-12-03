@@ -5,9 +5,11 @@ The evaluation ledger for policy rollouts: one CSV row per trial, keyed in from 
         -p checkpoint:=ep025 -p condition:=wrist_extended
 
 The rollout counterpart of the demo recorder's s/f keys. A trial's clock starts when the policy client's
-first chunk reaches /polyumi/target_poses_traj (the moment the arm is told to move) and stops at the key;
-pauses in the chunk stream longer than idle_gap_s (a slow server, a dropped tunnel) count as stall_s but do
-not restart the clock, so time_s is always first chunk to key:
+first chunk reaches /polyumi/target_poses_traj (the moment the arm is told to move) and stops at the key.
+A pause in the stream longer than idle_gap_s (a slow server, a dropped tunnel) shows as STALLED and is summed
+into stall_s without restarting the clock; a pause longer than restart_gap_s (the client stopped, the arm
+homed, the client started again) is a new trial, so chunks still trickling after an s/f key do not become the
+next trial's start:
 
     s  success                    f  failure, then a code (miss, jam, timeout, ...)
     p  placement for the trials that follow: id dx_mm dy_mm dtheta_deg
@@ -72,6 +74,8 @@ COLUMNS = (
 )
 #: A pause in the chunk stream this long shows as STALLED and is added to the row's stall_s.
 DEFAULT_IDLE_GAP_S = 3.0
+#: A pause this long is a new trial (the client was stopped and started again), not a stall.
+DEFAULT_RESTART_GAP_S = 10.0
 #: Plate pose at the episode starts of data/key_in_hole/wrist/v1 (102 demos, measured 2026-10-29): mean and
 #: two standard deviations of robot0_plate_pos (mm) and of its rotation angle (deg).
 DEFAULT_REST_MM = [0.3, 2.9, -11.3]
@@ -114,13 +118,15 @@ class TrialClock:
     """
     When the current trial started, from the chunk stream.
 
-    The first chunk after ``mark`` (or ever) starts a trial and every later chunk continues it, however
-    long the pause: a pause over ``idle_gap_s`` is a stall (the server timing out, the tunnel dropping),
-    shown live and summed into ``stall_s``, not a new trial. ``mark`` closes the trial (the s/f key) and
-    ``clear`` discards it (the c key, for a trial aborted without a row).
+    The first chunk after ``mark`` (or ever) starts a trial. A later chunk continues it unless the pause
+    before it exceeds ``restart_gap_s``, which starts a new trial (the client was relaunched; the chunks
+    that trickled in after the previous key are forgotten). A pause over ``idle_gap_s`` but under
+    ``restart_gap_s`` is a stall (the server timing out, the tunnel dropping): shown live and summed into
+    ``stall_s``. ``mark`` closes the trial (the s/f key) and ``clear`` discards it (the c key).
     """
 
     idle_gap_s: float = DEFAULT_IDLE_GAP_S
+    restart_gap_s: float = DEFAULT_RESTART_GAP_S
     start: float | None = None
     last_chunk: float | None = None
     chunks: int = 0
@@ -129,14 +135,15 @@ class TrialClock:
 
     def on_chunk(self, t: float) -> bool:
         """Account for a chunk at ``t``; True when it started a trial."""
-        started = self.start is None
+        gap = None if self.last_chunk is None else t - self.last_chunk
+        started = self.start is None or (gap is not None and gap > self.restart_gap_s)
         if started:
             self.start = t
             self.chunks = 0
             self.stall_s = 0.0
             self.stalls = 0
-        elif self.last_chunk is not None and t - self.last_chunk > self.idle_gap_s:
-            self.stall_s += t - self.last_chunk
+        elif gap is not None and gap > self.idle_gap_s:
+            self.stall_s += gap
             self.stalls += 1
         self.last_chunk = t
         self.chunks += 1
@@ -395,6 +402,7 @@ class RolloutLedger(Node):
         self.condition = str(p('condition', '').value)
         self.bags_dir = pathlib.Path(str(p('bags_dir', '').value) or self.ledger.parent / 'bags').expanduser()
         idle_gap = float(p('idle_gap_s', DEFAULT_IDLE_GAP_S).value)
+        restart_gap = float(p('restart_gap_s', DEFAULT_RESTART_GAP_S).value)
         start_topic = str(p('start_topic', '/polyumi/target_poses_traj').value)
         wrench_topic = str(p('wrench_topic', '/hsa/wrench_100hz').value)
         plate_topic = str(p('plate_topic', '/platform_pose').value)
@@ -408,7 +416,7 @@ class RolloutLedger(Node):
         self.rest_window_s = float(p('rest_window_s', 1.0).value)
 
         self.lock = threading.Lock()
-        self.clock = TrialClock(idle_gap_s=idle_gap)
+        self.clock = TrialClock(idle_gap_s=idle_gap, restart_gap_s=restart_gap)
         self.live = Live()
         if placement:
             self.live.placement = Placement.parse(placement)
