@@ -27,18 +27,22 @@ on different days: run1 before the home-repeatability fix (start poses scattered
 saturated server. Every trial's bag has the full wrench at 100 Hz, the TCP pose (TF), the action chunks, the wrist state
 (/hsa/wrist/state: six-axis extension, current, torque, temperatures) and the tip camera.
 
-## FER no-wrist data (Franka Emika Robot, rigid key mount, key-in-lock: insert, turn, open)
+## FER no-wrist data (Franka Emika Robot, rigid key mount, key-in-door: insert, turn, open)
 
-There is no door-opening data without the wrist (the rigid-mount FR3 set was never recorded), and no instrumented
-record of bent keys beyond the lab notes. What exists without a wrist is the FER key-in-lock task:
+The October FER work is the same door task without a wrist: the key on a rigid mount at the flange, teleoperated demos
+with three stages (insert, turn, open; 111 of the 113 v2 demos reach "open") and policy rollouts where success means
+the door was opened (the ledger notes say so: "struggles with opening door", "key minorly bent on open stage" on
+rollout 3). There is no FR3 rigid-mount set (that store was never recorded), so this is the no-wrist comparison.
 
-`fer_no_wrist_per_episode.csv` / `fer_no_wrist_summary.csv`: per-episode peaks of the same wrench (base frame) for
-- FER_rigid_mount_demos_v2: 113 teleoperated demos (100 seated), 30 Hz, data/key_in_hole/rigid/v2 (replay buffer + sidecars)
-- FER_rigid_mount_demos_v1: 81 teleoperated demos, first arrangement, data/key_in_hole/rigid/v1
-- FER_rigid_mount_policy_rollouts: 20 rollouts of the policy trained on the v2 demos (13 seated), 100 Hz from the bags, data/key_in_hole/rigid/v2/eval/v2f_best
+`fer_no_wrist_per_episode.csv` / `fer_no_wrist_summary.csv`: per-episode peaks of the same wrench (base frame, each
+component zeroed on the first 0.3 s) for
+- FER_rigid_mount_demos_v2: 113 teleoperated demos (100 opened), 30 Hz, data/key_in_hole/rigid/v2 (replay buffer + sidecars; per-stage durations and peak forces in HSA-UMI data/figure_data/hardware/episode_forces_FER_and_FR3.csv: median peak 21 N inserting, 30 N turning, 34 N opening)
+- FER_rigid_mount_demos_v1: 81 teleoperated demos, first lock arrangement, data/key_in_hole/rigid/v1
+- FER_rigid_mount_policy_rollouts: 20 rollouts of the policy trained on the v2 demos (13 opened the door, 7 missed the keyhole), 100 Hz from the bags, data/key_in_hole/rigid/v2/eval/v2f_best; `time_s` in the ledger is first chunk to the key, i.e. to the door open on successes
 
-Median peak |F|: demos 34-35 N, rollouts 37 N (max 47 N); torque medians 23-26 N m. The FER soft-wrist counterpart
-(102 demos, 20 rollouts at 22-23 N) is in `HSA-UMI/data/figure_data/hardware/FER/` if a same-arm wrist comparison is wanted.
+Median peak |F|: demos 34-35 N, rollouts 37 N (max 47 N); torque medians 23-26 N m. Bent keys were not instrumented;
+the only record is the ledger note on rollout 3. The FER soft-wrist counterpart on the same task (102 demos, 20
+rollouts at 22-23 N) is in `HSA-UMI/data/figure_data/hardware/FER/` for a same-arm wrist vs no-wrist comparison.
 
 ## timeseries/
 

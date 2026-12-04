@@ -66,7 +66,7 @@ def P2_hardware_rollouts_n20():
             if v: ax.bar(i, v / n, bottom=b, color=OUTCOME[k], width=0.55, label=k if i == 0 or k not in ax.get_legend_handles_labels()[1] else None); ax.text(i, b + v / n / 2, f'{k} {v}', ha='center', va='center', color='white', fontsize=9); b += v / n
         s = (l.code == 'success').sum(); ax.text(i, 1.02, f'{s}/{n}', ha='center', fontweight='bold')
     ax.set_xticks(range(len(ROLLOUT_SETS))); ax.set_xticklabels([r[0] for r in ROLLOUT_SETS], fontsize=9); ax.set_ylim(0, 1.12); ax.set_ylabel('fraction of 20 trials'); ax.set_title('Policy rollouts on hardware, first 20 trials per condition')
-    done(fig, 'P2_hardware_rollouts_n20', 'P2_hardware_rollouts_n20', srcs, 'Diffusion-policy rollouts, first 20 trials of each hardware condition. FER conditions use the FER key-in-lock task (success = seated); the FR3 conditions use the door task (success = unlocked and pushed open): the scheduled-demo policy with its level applied, and the fixed-stiff-demo policy holding 0 deg.', 'first 20 trials per condition')
+    done(fig, 'P2_hardware_rollouts_n20', 'P2_hardware_rollouts_n20', srcs, 'Diffusion-policy rollouts, first 20 trials of each hardware condition. FER conditions are the FER key-in-door task with the rigid mount or the soft wrist (success = door opened); the FR3 conditions are the same task on the FR3 (success = unlocked and pushed open): the scheduled-demo policy with its level applied, and the fixed-stiff-demo policy holding 0 deg.', 'first 20 trials per condition')
 
 def P3_rollout_force_traces_n20():
     fig, ax = plt.subplots(figsize=(7.5, 4)); srcs = []; grid = np.arange(0, 45, 0.2)
