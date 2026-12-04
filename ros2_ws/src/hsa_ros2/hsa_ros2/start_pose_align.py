@@ -25,16 +25,41 @@ class StartPoseAlign(Node):
         self.declare_parameter('base_frame', 'fr3_link0')
         self.declare_parameter('tcp_frame', 'hsa_tcp')
         self.declare_parameter('ref', [0.4682, -0.4445, 0.3011, 1.3404, 0.7738, -0.8051])
+        # True: take the reference from the home service's latched pose (/polyumi/home_pose) instead of `ref`.
+        self.declare_parameter('from_home_topic', False)
         self._base = str(self.get_parameter('base_frame').value)
         self._tcp = str(self.get_parameter('tcp_frame').value)
         ref = np.asarray(self.get_parameter('ref').value, dtype=float)
         self._ref_p, self._ref_r = ref[:3], Rotation.from_rotvec(ref[3:])
+        self._have_ref = not bool(self.get_parameter('from_home_topic').value)
+        if not self._have_ref:
+            from geometry_msgs.msg import PoseStamped
+            from rclpy.qos import DurabilityPolicy, QoSProfile
+
+            self.create_subscription(
+                PoseStamped, '/polyumi/home_pose', self._on_home,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
         self._buf = Buffer()
         self._listener = TransformListener(self._buf, self)
         self.create_timer(0.5, self._tick)
-        self.get_logger().info(f'reference {np.round(ref, 4).tolist()}; drive the puck until the offsets are under 2 mm / 1 deg')
+        self.get_logger().info(
+            'reference from the home service' if not self._have_ref
+            else f'reference {np.round(ref, 4).tolist()}; drive the puck until the offsets are under 2 mm / 1 deg'
+        )
+
+    def _on_home(self, msg) -> None:
+        p, q = msg.pose.position, msg.pose.orientation
+        self._ref_p = np.array([p.x, p.y, p.z])
+        self._ref_r = Rotation.from_quat([q.x, q.y, q.z, q.w])
+        if not self._have_ref:
+            self.get_logger().info(f'home from the service: {np.round(self._ref_p, 4).tolist()}')
+        self._have_ref = True
 
     def _tick(self) -> None:
+        if not self._have_ref:
+            self.get_logger().warning('waiting for /polyumi/home_pose from the home service', throttle_duration_sec=5.0)
+            return
         try:
             tf = self._buf.lookup_transform(self._base, self._tcp, rclpy.time.Time())
         except Exception as e:  # noqa: BLE001
