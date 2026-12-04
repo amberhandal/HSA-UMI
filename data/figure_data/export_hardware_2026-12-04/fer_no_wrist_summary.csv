@@ -1,0 +1,4 @@
+set,n,n_success,peak_force_L2_median_N,peak_force_L2_max_N,peak_torque_L2_median_Nm,duration_median_s
+FER_rigid_mount_demos_v1,81,53,34.4,38.2,23.26,28.1
+FER_rigid_mount_demos_v2,113,100,34.7,41.5,24.06,33.7
+FER_rigid_mount_policy_rollouts,20,13,37.1,46.7,25.79,33.3
