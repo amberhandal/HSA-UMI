@@ -254,6 +254,41 @@ def P12_sim_learned_vs_frozen_soft_turn():
     done(fig, 'P12_sim_learned_vs_frozen_soft_turn', 'P12_sim_learned_vs_frozen_soft_turn', srcs, 'The same sim checkpoint rolled out with its predicted stiffness level and with the level frozen soft: median peak force and jam count on the stiff lock (the harder cylinder friction), and door openings as a fraction of episodes that inserted past 20 mm.', '30 episodes per condition (15 per lock)')
 
 
+def _l1_series(files, n_bias_s=0.3):
+    """Per trial: (t, L1 of force, L1 of torque), each component zeroed on its median over the first n_bias_s."""
+    out = []
+    for f in files:
+        d = pd.read_csv(f); pre = d[d.t_s <= n_bias_s]
+        F = d[['fx', 'fy', 'fz']].values - pre[['fx', 'fy', 'fz']].median().values
+        T = d[['tx', 'ty', 'tz']].values - pre[['tx', 'ty', 'tz']].median().values
+        out.append((d.t_s.values, np.abs(F).sum(1), np.abs(T).sum(1)))
+    return out
+
+
+def P13_rollout_wrench_L1_rigid_vs_wrist():
+    """L1 norm of the Franka's external wrench during rollouts: rigid key mount vs the HSA wrist, same arm (FER), first 20 trials each."""
+    sets = [('no wrist (rigid mount)', FER / 'rollouts/rigid_v2f_best/per_trial', C['rigid']),
+            ('HSA wrist, fixed soft', FER / 'rollouts/wrist_v1_noarducam_ep030/per_trial', C['soft'])]
+    fr3 = [('FR3, HSA wrist scheduled (level learned)', FR3 / 'rollouts/v2f_ep025_learned_level/per_trial', C['scheduled']),
+           ('FR3, HSA wrist fixed stiff', FR3 / 'rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial', C['stiff'])]
+    grid = np.arange(0, 45, 0.2); srcs = []; rows = []
+    fig, axs = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
+    def band(ax, series, col, color, label):
+        M = np.array([np.interp(grid, t, v[col], right=np.nan) for t, *v in [(t, F, T) for t, F, T in series]])
+        ax.plot(grid, np.nanmedian(M, 0), color=color, label=f'{label}, n={len(series)}'); ax.fill_between(grid, np.nanpercentile(M, 25, 0), np.nanpercentile(M, 75, 0), color=color, alpha=0.18)
+    for group, axcol, title in [(sets, 0, 'FER: no wrist vs HSA wrist'), (fr3, 1, 'FR3: HSA wrist, two policies')]:
+        for label, d, color in group:
+            files = sorted(glob.glob(str(d / 'trial_*.csv')), key=lambda p: int(pathlib.Path(p).name.split('_')[1]))[:20]; srcs += files
+            series = _l1_series(files); band(axs[0, axcol], series, 0, color, label); band(axs[1, axcol], series, 1, color, label)
+            for f, (t, F, T) in zip(files, series): rows.append(dict(condition=label, file=rel(f), peak_force_L1_N=round(float(F.max()), 2), median_force_L1_N=round(float(np.median(F[t > 2])), 2), peak_torque_L1_Nm=round(float(T.max()), 3), median_torque_L1_Nm=round(float(np.median(T[t > 2])), 3)))
+        axs[0, axcol].set_title(title, fontsize=10); axs[0, axcol].legend(fontsize=8, loc='upper left'); axs[1, axcol].set_xlabel('time from the first action chunk (s)')
+    axs[0, 0].set_ylabel('L1 of external force |fx|+|fy|+|fz| (N)'); axs[1, 0].set_ylabel('L1 of external torque |tx|+|ty|+|tz| (N m)')
+    for ax in axs.ravel(): ax.set_ylim(0)
+    fig.suptitle('External wrench at the Franka flange during policy rollouts (L1 norms, median and interquartile band, first 20 trials)', fontsize=10)
+    pd.DataFrame(rows).to_csv(TABLES / 'P13_rollout_wrench_L1.csv', index=False)
+    done(fig, 'P13_rollout_wrench_L1_rigid_vs_wrist', 'P13_rollout_wrench_L1_rigid_vs_wrist', srcs, 'L1 norm of the force and of the torque part of the Franka external wrench estimate (base frame, each component zeroed on its median over the first 0.3 s of the trial), median and interquartile band over the first 20 rollouts per condition. Left: the FER key-in-lock task with the rigid key mount vs the HSA wrist held soft; right: the FR3 door task with the wrist scheduled by the policy vs held stiff.', 'first 20 trials per condition')
+
+
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True); TABLES.mkdir(exist_ok=True); want = sys.argv[1:]
     for name, fn in sorted((k, v) for k, v in globals().items() if k[:1] == 'P' and k[1:2].isdigit() and callable(v)):

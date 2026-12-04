@@ -1,0 +1,81 @@
+condition,file,peak_force_L1_N,median_force_L1_N,peak_torque_L1_Nm,median_torque_L1_Nm
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_01_failure_miss.csv,40.54,21.16,21.549,13.021
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_02_failure_miss.csv,53.67,23.43,38.311,15.357
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_03_success.csv,64.17,39.07,42.775,26.918
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_04_success.csv,63.04,45.48,42.08,30.975
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_05_failure_miss.csv,39.25,24.15,26.591,13.545
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_06_success.csv,56.53,42.24,39.562,29.414
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_07_success.csv,63.38,34.94,45.542,21.475
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_08_success.csv,63.11,39.64,41.542,25.67
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_09_success.csv,62.82,44.86,41.525,30.011
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_10_success.csv,63.54,46.61,42.889,34.138
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_11_failure_miss.csv,41.46,25.37,31.209,17.164
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_12_success.csv,60.5,24.55,35.062,15.338
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_13_success.csv,62.65,44.96,41.277,33.264
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_14_success.csv,62.74,40.13,40.732,28.142
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_15_failure_miss.csv,42.19,23.84,25.497,10.825
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_16_failure_miss.csv,57.55,22.71,31.693,13.241
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_17_success.csv,64.1,42.38,42.228,27.232
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_18_failure_miss.csv,41.86,22.36,26.782,14.225
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_19_success.csv,53.4,40.59,35.86,18.1
+no wrist (rigid mount),hardware/FER/rollouts/rigid_v2f_best/per_trial/trial_20_success.csv,66.08,30.07,44.882,23.478
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_01_failure_miss.csv,25.55,20.61,19.219,15.44
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_02_failure_miss.csv,28.64,21.41,16.498,13.747
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_03_failure_miss.csv,22.63,20.04,16.751,14.631
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_04_failure_miss.csv,27.12,22.25,17.194,14.787
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_05_success.csv,44.35,27.84,32.283,16.469
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_06_success.csv,54.06,25.09,30.624,15.806
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_07_success.csv,54.56,24.69,33.194,15.231
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_08_success.csv,51.99,22.75,28.272,12.659
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_09_failure_miss.csv,26.25,11.18,16.371,7.205
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_10_failure_miss.csv,28.57,22.3,16.81,14.069
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_11_success.csv,51.6,7.54,34.138,4.15
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_12_success.csv,38.41,22.49,20.301,11.364
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_13_success.csv,48.75,23.3,30.823,10.212
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_14_success.csv,51.48,23.9,28.524,9.618
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_15_failure_miss.csv,28.07,14.24,15.901,9.481
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_16_failure_miss.csv,30.64,25.24,17.972,13.781
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_17_failure_miss.csv,35.01,25.06,19.279,15.073
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_18_failure_miss.csv,31.02,23.9,18.58,14.86
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_19_success.csv,54.78,20.37,32.551,9.629
+"HSA wrist, fixed soft",hardware/FER/rollouts/wrist_v1_noarducam_ep030/per_trial/trial_20_failure_miss.csv,28.01,20.81,19.494,14.021
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_01_r_01_failure_miss.csv,23.3,11.93,17.055,7.523
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_02_r_02_failure_jam.csv,26.14,2.65,19.609,1.109
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_03_r_05_failure_miss.csv,36.43,18.72,22.897,11.523
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_04_r_08_success.csv,51.74,14.44,32.64,8.204
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_05_r_10_success.csv,57.26,29.3,35.754,20.651
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_06_r_11_success.csv,57.97,21.77,34.165,10.685
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_07_r_12_success.csv,48.6,23.97,30.153,11.379
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_08_r_15_success.csv,57.66,12.53,33.946,7.181
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_09_r_16_success.csv,56.15,6.54,35.393,3.715
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_10_r_17_success.csv,57.92,21.16,38.262,13.762
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_11_r_18_success.csv,55.51,20.75,33.776,11.885
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_12_r_20_failure_timeout.csv,46.98,22.76,29.825,13.133
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_13_r_22_failure_timeout.csv,41.63,23.16,24.057,13.92
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_14_r_23_failure_timeout.csv,31.9,22.23,21.054,13.545
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_15_r_24_failure_timeout.csv,,,,
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_16_r_25_failure_timeout.csv,32.06,20.92,18.113,12.625
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_17_r_26_success.csv,55.67,27.7,34.341,14.459
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_18_r_28_failure_miss.csv,26.55,17.91,20.063,13.099
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_19_r_29_failure_miss.csv,26.41,14.7,19.525,10.843
+"FR3, HSA wrist scheduled (level learned)",hardware/FR3/rollouts/v2f_ep025_learned_level/per_trial/trial_20_r_30_success.csv,60.49,20.02,41.511,13.735
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_01_r_05_success.csv,56.38,15.91,37.236,10.207
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_02_r_08_success.csv,58.53,25.03,38.682,14.843
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_03_r_10_success.csv,56.96,38.03,39.516,25.747
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_04_r_11_failure_miss.csv,33.32,20.1,21.881,12.044
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_05_r_12_success.csv,62.77,17.94,38.141,11.592
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_06_r_13_success.csv,58.6,26.78,35.172,21.216
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_07_r_14_failure_miss.csv,43.21,23.98,29.815,16.068
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_08_r_16_success.csv,54.53,26.25,33.84,13.329
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_09_r_17_success.csv,66.03,30.65,36.858,16.457
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_10_r_18_success.csv,61.29,24.5,36.389,11.265
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_11_r_19_success.csv,55.39,16.29,32.964,11.924
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_12_r_20_success.csv,58.84,19.3,40.199,11.566
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_13_r_21_success.csv,56.35,21.92,37.517,10.433
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_14_r_22_success.csv,60.94,39.32,34.374,17.081
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_15_r_23_success.csv,57.4,26.06,39.272,11.227
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_16_r_24_success.csv,54.96,18.98,32.863,11.474
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_17_r_25_success.csv,59.71,26.98,37.242,10.178
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_18_r_26_success.csv,62.31,25.21,35.367,15.596
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_19_r_27_failure_miss.csv,29.39,16.69,21.297,11.235
+"FR3, HSA wrist fixed stiff",hardware/FR3/rollouts/stiff_f_ep015_wrist_stiff_0deg/per_trial/trial_20_r_28_success.csv,62.3,23.92,37.316,14.786
