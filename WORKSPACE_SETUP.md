@@ -80,14 +80,40 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
    `HSA_GPU_HOST=gpu`. `tools/gpu_tunnel.sh` and `rollout_session.sh` read it; handell's file says
    `lamb.mech.northwestern.edu`. GitHub: `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""`, add the `.pub` at
    https://github.com/settings/keys, and clone with `git@github.com:` URLs, or keep HTTPS and let git ask for a token.
-2. **The NUC link.** A USB Ethernet adapter cabled to the NUC's own adapter. One NetworkManager profile, and only one
-   (a second profile with the same address on a dead port routes the NUC traffic into nothing, which is the
-   "No route to host" at deploy):
+2. **The NUC link.** The laptop talks to the arm box over a direct Ethernet cable, laptop 10.0.0.1, NUC 10.0.0.2.
+   Either the laptop's built-in port or a USB Ethernet adapter works; what matters is the interface name, which the
+   NetworkManager profile is bound to.
+
+   *Find the interface name.* With the cable plugged in at both ends:
    ```bash
-   nmcli con add type ethernet ifname <the adapter, e.g. enx00e04c433708> con-name fr3-link-usb ipv4.method manual ipv4.addresses 10.0.0.1/24
+   nmcli -t -f DEVICE,TYPE,STATE device | grep ethernet
    ```
-   `config/env.<host>.sh` finds the interface from the route to 10.0.0.2 and pins CycloneDDS to it. On the NUC,
-   `~/.ros/cyclonedds_hsa_usb.xml` names its adapter (`nuc/config/cyclonedds_hsa_usb.xml` is a copy).
+   A built-in port is named like `enp0s31f6` or `eno1`; a USB adapter is `enx` followed by its MAC
+   (`enx00e04c433708`). The one you want shows `connected` or `connecting`, or flips from `unavailable` to
+   `disconnected` when you plug the cable in (`ip link` shows the same names; `ip -br link` is the short form).
+   Unplug and replug the adapter and watch `nmcli device monitor` if several ports exist.
+
+   *Make the profile, once.* One profile and only one for that interface (a second profile with 10.0.0.1 on a
+   dead port routes the NUC traffic into nothing, which is the "No route to host" at deploy):
+   ```bash
+   nmcli con add type ethernet ifname <interface> con-name fr3-link ipv4.method manual ipv4.addresses 10.0.0.1/24 ipv4.never-default yes
+   nmcli con up fr3-link
+   ping -c 2 10.0.0.2
+   ```
+   Call it `fr3-link` for a built-in port and `fr3-link-usb` for an adapter, if you keep both laptops' habits; the
+   name is free. `ipv4.never-default` keeps the internet route on Wi-Fi. If NetworkManager auto-created a
+   "Wired connection 1" on that port when the cable went in, delete it (`nmcli con delete "Wired connection 1"`)
+   so the two don't compete. The profile sticks to the interface, so a USB adapter must be the same adapter each
+   time (its MAC is in the name); another adapter means another profile.
+
+   *Nothing else to configure.* `config/env.<host>.sh` reads the interface from the live route to 10.0.0.2 at source
+   time and pins CycloneDDS to it, so neither the scripts nor the DDS config carry the name. On the NUC side
+   `~/.ros/cyclonedds_hsa_usb.xml` names the NUC's own adapter (`nuc/config/cyclonedds_hsa_usb.xml` is a copy), and
+   that does not change with the laptop.
+
+   *Check:* `ip route get 10.0.0.2` must say `dev <your interface>` with no `via`; `ssh jailfranka hostname`
+   answers. "No route to host" or a `via` means the wrong profile is up: `nmcli con show --active`, bring the
+   stray one down.
 3. **USB.** CAN dongle (the Adafruit RP2040 CAN Feather, `gs_usb`), the EE Arducam OV9782, the baseplate Arducam OV9281,
    the RealSense D435i and the SpaceMouse, each on its own port where possible: a shared hub re-enumerated the cameras
    mid-session and wedged the CAN dongle. The dongle's firmware is `wrist_control/rp2040-can-mcp2515` (BOOT button,
