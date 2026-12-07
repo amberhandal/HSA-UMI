@@ -4,13 +4,13 @@
 # the udev rules. Idempotent: rerun after a failure and it continues. See WORKSPACE_SETUP.md for the hand steps that
 # remain (ssh keys, the NUC link profile, the CAN dongle) and for starting a session.
 #
-#     git clone -b amber-main https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI
+#     git clone https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI
 #     ~/hsa-ws/HSA-UMI/tools/bootstrap_workspace.sh            # everything
 #     ~/hsa-ws/HSA-UMI/tools/bootstrap_workspace.sh --no-apt    # skip the apt step (already done / no sudo)
 set -euo pipefail
 WS="${HSA_WS:-$HOME/hsa-ws}"
 GH="${HSA_GITHUB:-https://github.com/amberhandal}"
-BRANCH="${HSA_BRANCH:-amber-main}"
+BRANCH="${HSA_BRANCH:-main}"
 DO_APT=1; [ "${1:-}" = --no-apt ] && DO_APT=0
 log() { printf '\n==> %s\n' "$*"; }
 
