@@ -27,7 +27,7 @@ if [ "$DO_APT" = 1 ]; then
     ros-kilted-xacro ros-kilted-tf2-ros ros-kilted-trajectory-msgs ros-kilted-control-msgs ros-kilted-moveit-msgs \
     ros-kilted-diagnostic-msgs ros-kilted-joint-state-publisher ros-kilted-robot-state-publisher \
     ros-kilted-rosidl-default-generators python3-rosdep python3-colcon-common-extensions python3-vcstool python3-empy \
-    can-utils v4l-utils librealsense2-utils tmux spacenavd git curl rsync \
+    can-utils v4l-utils tmux spacenavd git curl rsync \
     python3-pip python3-opencv python3-scipy python3-pandas python3-matplotlib python3-yaml python3-pil python3-requests
   sudo rosdep init 2>/dev/null || true
   rosdep update -q || true

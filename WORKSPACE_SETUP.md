@@ -1,7 +1,9 @@
 # The HSA experiment workspace: set it up on another machine
 
 Everything that ran the FR3 + HSA wrist demos and rollouts in Nov-Dec 2026 lives in four repositories, checked out side
-by side under `~/hsa-ws`, each on its `amber-main` branch (Amber's forks on GitHub). The arm box (the NUhaptics NUC,
+by side under `~/hsa-ws`, each on its `amber-main` branch. Since 2026-12-07 `main` and `amber-main` are the same commit
+in every repo (everything used for demos, rollouts and recordings is merged); `amber-main` stays the branch to run and
+to branch from, `main` is what gets pushed and shared. The arm box (the NUhaptics NUC,
 `jailfranka`) and the training/serving server (`lamb`) are untouched by this: the laptop deploys `nuc/` to the NUC at
 every station start, and lamb keeps its own clone, the Docker image and the checkpoints.
 
@@ -13,15 +15,17 @@ every station start, and lamb keeps its own clone, the Docker image and the chec
 | `HSA-UMI/external/polyumi_diffusion_policy` | the diffusion-policy fork with the `hsa_umi_*` task configs (submodule) | aravindramaswami2030 |
 | `HSA-UMI/external/franka_streaming_impedance_controller` | the streaming Cartesian impedance controller, Kilted activation fix (submodule) | cwoodhayes |
 
-`robosuite_wrist`'s amber-main is the experiment branch as run; javtges's six newer commits on his main are not merged
-(they conflict in key_door.py, door_demos.py, validate_demos.py and change the demo recording path).
+`robosuite_wrist` merged javtges's November main on 2026-12-07 (pushed to his repo). `door_demos.py` is his version
+(`--cameras` records images at demo time); the `--ee-camera`, `--hover`, `--home`, `--retry` and `--wrist-mode` options
+the December sim demos were recorded with exist only in history (commit `5fa3c7e` and before). `validate_demos.py`
+rebuilds the camera from either file format.
 
 ## Install
 
 Ubuntu 24.04 with ROS 2 Kilted's apt source added (docs.ros.org, "Install Debs"). Then:
 
 ```bash
-git clone -b amber-main https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI
+git clone https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI
 ~/hsa-ws/HSA-UMI/tools/bootstrap_workspace.sh
 ```
 
@@ -29,6 +33,13 @@ The script installs the apt packages, uv, clones the other repos and the submodu
 from handell's, installs the ROS-python packages and the inference library, makes the two uv venvs (Python 3.14), builds
 the wrist workspace (with the patched usb_cam overlay) and `ros2_ws`, installs the udev rules and the CPU governor. Rerun
 it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
+
+### Bootstrap issues met on a new laptop (2026-12-07)
+
+| symptom | cause | fix |
+|---|---|---|
+| `fatal: remote branch amber-main not found` at the first clone | only `main` is on GitHub; it is the same commit | clone without `-b` (the guide and the script now default to `main`) |
+| `unable to locate package librealsense2-utils` | not in Ubuntu's repos (handell got it from Intel's apt source); nothing here needs `realsense-viewer` | dropped from the apt list; `ros-kilted-realsense2-camera` brings its own librealsense. Rerun the script, apt installed nothing on the failed attempt |
 
 ### One-time, by hand
 
