@@ -40,6 +40,8 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
 | symptom | cause | fix |
 |---|---|---|
 | `fatal: remote branch amber-main not found` at the first clone | only `main` is on GitHub; it is the same commit | clone without `-b` (the guide and the script now default to `main`) |
+| `ssh: connect to host 10.0.0.2 port 22: Connection timed out` at `ssh-copy-id` | the NUC-link profile did not exist yet (step 2 was skipped) | do step 2 first; ssh needs the link |
+| `nmcli con up fr3-link`: "no suitable device found for this connection" | the profile named the built-in port `enp0s31f6` while the cable was in the USB adapter `enx00e04c433708` | `nmcli con modify fr3-link connection.interface-name enx00e04c433708`, then up; the device list shows the real name, `disconnected` = cabled and free |
 | `unable to locate package librealsense2-utils` | not in Ubuntu's repos (handell got it from Intel's apt source); nothing here needs `realsense-viewer` | dropped from the apt list; `ros-kilted-realsense2-camera` brings its own librealsense. Rerun the script, apt installed nothing on the failed attempt |
 
 ### One-time, by hand
@@ -111,9 +113,17 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
    `~/.ros/cyclonedds_hsa_usb.xml` names the NUC's own adapter (`nuc/config/cyclonedds_hsa_usb.xml` is a copy), and
    that does not change with the laptop.
 
+   *Device states:* `disconnected` is what a cabled port with no active profile shows and is fine; `unavailable`
+   means no cable or carrier; `connected` means a profile holds it. *"no suitable device found for this
+   connection"* at `nmcli con up` means the profile's interface name is not a device on this laptop (the
+   placeholder left in, or the cable is in the USB adapter while the profile names the built-in port): compare
+   `nmcli -g connection.interface-name con show fr3-link` with the device list and rebind it in place,
+   `nmcli con modify fr3-link connection.interface-name <device>`, then `nmcli con up fr3-link`.
+
    *Check:* `ip route get 10.0.0.2` must say `dev <your interface>` with no `via`; `ssh jailfranka hostname`
    answers. "No route to host" or a `via` means the wrong profile is up: `nmcli con show --active`, bring the
-   stray one down.
+   stray one down. `ssh-copy-id` or ssh timing out on 10.0.0.2 means this step is not done yet: no profile, or
+   the profile on the wrong device.
 3. **USB.** CAN dongle (the Adafruit RP2040 CAN Feather, `gs_usb`), the EE Arducam OV9782, the baseplate Arducam OV9281,
    the RealSense D435i and the SpaceMouse, each on its own port where possible: a shared hub re-enumerated the cameras
    mid-session and wedged the CAN dongle. The dongle's firmware is `wrist_control/rp2040-can-mcp2515` (BOOT button,
