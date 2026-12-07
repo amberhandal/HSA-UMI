@@ -1,40 +1,70 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Laptop-side inference: the wrist camera + policy_client_node (+ Foxglove).
+  Laptop-side inference: camera0 (camera.launch.xml, the EE Arducam by default) + policy_client_node (+ Foxglove).
 
-  The arm's TF (fer_link0 -> ... -> hsa_tcp) arrives over DDS from the station; source
+  The arm's TF (<arm>_link0 -> ... -> TCP) arrives over DDS from the arm box; source
   setup_franka_env.sh first. The policy server is wherever inference_server_url points: this
   laptop's container by default (Option 2), or lamb (Option 1). See docs/hsa-arm-inference.md.
 
     ros2 launch hsa_ros2 inference.launch.xml                          # log + preview only
+    ros2 launch hsa_ros2 inference.launch.xml robot:=fr3               # the CRB FR3 (default: $HSA_ROBOT, else fer)
+    ros2 launch hsa_ros2 inference.launch.xml robot:=fr3 frames:=fr3_hsa   # the FR3 with an HSA tool (HSA_TOOL on the NUC)
     ros2 launch hsa_ros2 inference.launch.xml execute_motion:=true     # publishes chunks to the arm
     ros2 launch hsa_ros2 inference.launch.xml \
         inference_server_url:=http://lamb.mech.northwestern.edu:8002/predict_cartesian/
 
   Dry run on the arm: real server, execute_motion false, watch /polyumi/target_poses_preview in
-  Foxglove. Sane output sits near the current hsa_tcp with small step-to-step deltas.
+  Foxglove. Sane output sits near the current TCP with small step-to-step deltas.
 -->
 <launch>
+  <arg name="robot" default="$(env HSA_ROBOT fer)" description="fer | fr3"/>
+  <!-- config/robots/FRAMES.yaml. fr3_hsa when the NUC runs bringup with HSA_TOOL set: it publishes hsa_tcp, not
+       polyumi_tcp (nuc/robots.py, HSA_TOOL_OVERRIDES). -->
+  <arg name="frames" default="$(var robot)" description="fer | fr3 | fr3_hsa"/>
   <arg name="inference_server_url" default="http://localhost:8002/predict_cartesian/"/>
   <!-- Off by default: the arm does NOT move until this is true. When true, each action chunk goes
        out as a MultiDOFJointTrajectory on /polyumi/target_poses_traj for the station's streaming
-       controller, which must be ACTIVE there (fer_inference.launch.py execute_arm:=true). -->
+       controller, which must be ACTIVE there (nuc/launch/inference.launch.py execute_arm:=true). -->
   <arg name="execute_motion" default="false"/>
   <arg name="publish_preview" default="true"/>
   <!-- Newest camera frame older than this drops the tick. 0 = auto (~50 ms, assumes a 60 Hz camera);
-       the RealSense runs at 30 Hz, so allow three periods. -->
+       both cameras run at 30 Hz, so allow three periods. -->
   <arg name="max_image_age_s" default="0.1"/>
   <arg name="post_timeout_s" default="1.0"/>
   <!-- Dry-run crutch for a laptop<->station clock skew; never for execution (fix chrony instead). -->
   <arg name="tf_use_latest" default="false"/>
-  <!-- Start the RealSense here (false when camera.launch.xml is already running, e.g. for the recorder). -->
+  <!-- Start camera0 here (false when camera.launch.xml is already running, e.g. for the recorder). -->
   <arg name="camera" default="true"/>
+  <!-- The camera the checkpoint's demos were recorded with (camera.launch.xml). -->
+  <arg name="camera_type" default="ee_cam" description="ee_cam | realsense"/>
+  <arg name="exposure" default="100" description="ee_cam only: 100 us units, 0 = auto; match the demos"/>
+  <arg name="white_balance" default="4600" description="ee_cam only: kelvin, 0 = auto; match the demos"/>
+  <arg name="saturation" default="90" description="ee_cam only: 0-128; match the demos"/>
+  <arg name="blue_gain" default="1.0" description="ee_cam only: blue channel multiplier; match the demos"/>
   <!-- foxglove_bridge on :8765. Off until `sudo apt install ros-kilted-foxglove-bridge`;
        hsa_session.sh turns it on when the package is present. -->
   <arg name="foxglove" default="false"/>
   <arg name="inference_config" default="$(find-pkg-share hsa_ros2)/config/inference.yaml"/>
+  <!-- true for a checkpoint trained with force (task=hsa_umi_force): sends robot0_ext_wrench. -->
+  <arg name="send_wrench" default="false"/>
+  <!-- The broadcaster publishes force at ~1 kHz, which starves the Python client's camera callback; point this at
+       a throttled copy (topic_tools throttle on the station, ~100 Hz) when send_wrench is on. -->
+  <arg name="wrench_topic" default="/franka_robot_state_broadcaster/external_wrench_in_base_frame"/>
+  <!-- true for a checkpoint trained with the wrist (task=hsa_umi_wrist): the wrist state (robot0_wrist_*), the
+       plate pose (robot0_plate_*) and the baseplate camera (camera1_rgb). The wrist stack must be running
+       (ros2 launch wrist_control wrist_control.launch.py) and extended as in the demos. -->
+  <arg name="send_wrist" default="false"/>
+  <arg name="send_plate" default="false"/>
+  <arg name="send_camera1" default="false"/>
+  <arg name="camera1_topic" default="/tracking_cam/image_raw"/>
 
-  <include file="$(find-pkg-share hsa_ros2)/launch/camera.launch.xml" if="$(var camera)"/>
+  <include file="$(find-pkg-share hsa_ros2)/launch/camera.launch.xml" if="$(var camera)">
+    <arg name="camera_type" value="$(var camera_type)"/>
+    <arg name="exposure" value="$(var exposure)"/>
+    <arg name="white_balance" value="$(var white_balance)"/>
+    <arg name="saturation" value="$(var saturation)"/>
+    <arg name="blue_gain" value="$(var blue_gain)"/>
+  </include>
 
   <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml" if="$(var foxglove)">
     <arg name="port" value="8765"/>
@@ -44,11 +74,19 @@
 
   <node pkg="polyumi_ros2" exec="policy_client_node" name="policy_client_node" output="screen">
     <param from="$(var inference_config)"/>
+    <param from="$(find-pkg-share hsa_ros2)/config/cameras/$(var camera_type).yaml"/>
+    <param from="$(find-pkg-share hsa_ros2)/config/robots/$(var frames).yaml"/>
     <param name="inference_server_url" value="$(var inference_server_url)"/>
     <param name="execute_motion" value="$(var execute_motion)"/>
     <param name="publish_preview" value="$(var publish_preview)"/>
     <param name="max_image_age_s" value="$(var max_image_age_s)"/>
     <param name="post_timeout_s" value="$(var post_timeout_s)"/>
     <param name="tf_use_latest" value="$(var tf_use_latest)"/>
+    <param name="send_wrench" value="$(var send_wrench)"/>
+    <param name="wrench_topic" value="$(var wrench_topic)"/>
+    <param name="send_wrist" value="$(var send_wrist)"/>
+    <param name="send_plate" value="$(var send_plate)"/>
+    <param name="send_camera1" value="$(var send_camera1)"/>
+    <param name="camera1_topic" value="$(var camera1_topic)"/>
   </node>
 </launch>

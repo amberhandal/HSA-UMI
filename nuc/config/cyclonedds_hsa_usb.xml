@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- The NUhaptics FR3 NUC side of the laptop link, in the NUC's USB adapter enx00249b860356 (10.0.0.2; the laptop is
+     10.0.0.1): copy to ~/.ros/cyclonedds_hsa_usb.xml on the NUC, which station_session.sh names as STATION_DDS_XML for
+     HSA_ROBOT=fr3. The same unicast-only, pinned-interface setup as the laptop's file; see there.
+  CycloneDDS config for the PolyUMI laptop (Kilted) side of the FR3 link.
+
+  Mirrors the NUC's /home/franka/franka_ws/config/cyclonedds.xml so the two
+  machines discover each other. Discovery is UNICAST ONLY (multicast disabled),
+  so the peer list must contain both endpoints and the laptop must actually hold
+  the 10.0.0.1 address. See docs/crb-fr3-inference.md.
+
+  Pinned to the laptop's wired NIC enx00249b860356 (direct cable to the NUC). If your
+  interface name differs, update <NetworkInterface name="enx00249b860356"/> below.
+-->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="enx00249b860356" multicast="false" />
+      </Interfaces>
+      <AllowMulticast>false</AllowMulticast>
+      <!-- Only send to addresses on the pinned link: without this, a peer that advertises another of its
+           addresses (a laptop ros2 daemon started without this config advertised its Wi-Fi) gets routed to over
+           the Wi-Fi, and the sends fail noisily once that radio is off. -->
+      <DontRoute>true</DontRoute>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+      <!-- Announce this participant to the peers every 5 s instead of Cyclone's 30 s: with unicast-only discovery a
+           node started after its peer (the home service after a station restart, the policy client after it) is only
+           found at the next announcement, and the first service call after a restart waited minutes for that. -->
+      <SPDPInterval>5s</SPDPInterval>
+      <Peers>
+        <Peer address="10.0.0.1" />
+        <Peer address="10.0.0.2" />
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

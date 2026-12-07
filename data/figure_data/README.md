@@ -29,11 +29,11 @@ about that axis; stiffness level in degrees of HSA extension, 0 = contracted = s
 
 | set | what | n | wrist |
 |---|---|---|---|
-| `demos/rigid_v1` | key-in-lock demos, rigid key mount, first arrangement | 81 (53 seated) | none |
-| `demos/rigid_v2` | key-in-lock demos, rigid key mount | 113 (100 seated) | none |
-| `demos/wrist_v1_extended` | key-in-lock demos, HSA wrist fixed fully extended (360 deg) | 102 (100 seated) | soft, fixed |
+| `demos/rigid_v1` | key-in-door demos (insert, turn, open), rigid key mount, first arrangement | 81 (53 seated) | none |
+| `demos/rigid_v2` | key-in-door demos (insert, turn, open), rigid key mount | 113 (100 seated) | none |
+| `demos/wrist_v1_extended` | key-in-door demos, HSA wrist fixed fully extended (360 deg) | 102 (100 seated) | soft, fixed |
 | `demos/passive_v1` | passive wrist, old recorder: pose and stage only, no wrench, no outcome labels | 80 | passive |
-| `rollouts/rigid_v2f_best` | policy trained on rigid_v2 (tip cam + force), best checkpoint | 20 (13 seated) | none |
+| `rollouts/rigid_v2f_best` | policy trained on rigid_v2 (tip cam + force), best checkpoint | 20 (13 opened the door) | none |
 | `rollouts/wrist_v1_noarducam_ep030` | policy on wrist_v1 without the baseplate camera, epoch 30 | 20 (9) | soft, fixed |
 | `rollouts/wrist_v1_arducam_ep025`, `_b` | same with the baseplate camera (b: ghost filter on) | 6 + 6 (0) | soft, fixed |
 | `rollouts/wrist_v1_plate_ep035` | plate-observation policy, epoch 35 | 3 (0) | soft, fixed |

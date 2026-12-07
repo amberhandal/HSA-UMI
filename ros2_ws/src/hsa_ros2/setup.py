@@ -44,8 +44,11 @@ setup(
             'spacemouse_teleop = hsa_ros2.spacemouse_teleop:main',
             'demo_recorder = hsa_ros2.demo_recorder:main',
             'fake_camera = hsa_ros2.fake_camera:main',
+            'restamp_image = hsa_ros2.restamp_image:main',
             'export_dataset = hsa_ros2.export_dataset:main',
             'diag_stats = hsa_ros2.diag_stats:main',
+            'collect_ui = hsa_ros2.collect_ui:main',
+            'rollout_ledger = hsa_ros2.rollout_ledger:main',
         ],
     },
 )

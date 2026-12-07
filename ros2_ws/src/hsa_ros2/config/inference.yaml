@@ -1,13 +1,12 @@
-# policy_client_node config for the FER + HSA wrist: cadence, frames, camera and latencies.
+# policy_client_node config for HSA-UMI: cadence, frames, camera and latencies.
 # Loaded by launch/inference.launch.xml. Only the keys set here are listed; every key is
 # documented in polyumi_ros2/config/inference.yaml.
 
 /**:
   ros__parameters:
     # --- Where the observation comes from ---
-    image_topic: /camera/color/image_raw       # camera.launch.xml; the recorder reads the same topic
-    base_frame: fer_link0
-    eef_frame: hsa_tcp                         # the wrist plate, published by fer_bringup.launch.py
+    image_topic: /camera/color/image_raw       # camera.launch.xml (EE Arducam or RealSense); the recorder reads the same topic
+    # base_frame / eef_frame: config/robots/<robot>.yaml, loaded after this file by inference.launch.xml
     control_hz: 10.0
     n_obs_steps: 2
     image_width: 224                           # the shared pixel contract: crop to 4:3 (a no-op at
@@ -21,29 +20,36 @@
     # --- Latencies, in seconds ---
     latency:
       # `gopro` is the client's name for the camera's photon -> header.stamp delay; here it is the
-      # RealSense's. ESTIMATE: realsense2_camera stamps from the device's own frame clock, so roughly
-      # half the 33 ms rolling exposure at 30 fps remains. Measure it with
+      # EE Arducam's. ESTIMATE: restamp_image stamps each frame on arrival, so half the 10 ms
+      # exposure, readout, USB, MJPEG decode and one DDS hop remain. camera_type:=realsense loads
+      # config/cameras/realsense.yaml on top (0.030, what its demos were recorded with). Measure it with
       #     ros2 launch hsa_ros2 camera.launch.xml
       #     ros2 run polyumi_ros2 latency_probe --ros-args -p mode:=camera -p image_topic:=/camera/color/image_raw
       # and keep recorder.yaml's latency.camera equal, so recorded and inference-time poses are
       # aligned to the frame the same way.
-      gopro: 0.030
+      gopro: 0.040
       proprio: 0.001                           # libfranka stamps at read (UMI's value, not re-measured)
       # How far the arm trails the impedance controller's equilibrium point. Inherited from an FR3
       # deployment with the same controller and gains, not yet measured on the FER; re-measure once
       # the wrist is mounted (its compliance adds to it) with
-      #     ros2 run polyumi_ros2 latency_probe --ros-args -p mode:=arm -p base_frame:=fer_link0 -p eef_frame:=hsa_tcp
+      #     ros2 run polyumi_ros2 latency_probe --ros-args -p mode:=arm --params-file config/robots/fer.yaml
       arm_exec: 0.04
       finger_cam: 0.0
       piezo_mic: 0.0
       gripper_exec: 0.0
       gripper: 0.0
 
-    # --- No gripper ---
+    # --- No gripper: the slot carries the wrist's stiffness level ---
     # agent_pos[7] is the gripper width. With no gripper the client substitutes the closed width (0.0)
     # and warns once; the recorder writes zeros for robot0_gripper_width, so train and deploy agree.
+    # The ACTION's slot is the commanded HSA level 0..1 (angle / 270, demo_recorder); the client clamps the
+    # published gripper target to [min, max], so max is 1.0 here to pass the level through to wrist_level_applier.
     require_gripper_state: false
-    gripper_max_width_m: 0.0812
+    # Each re-plan's first 4 waypoints (0.4 s) are cross-faded from the running chunk (policy_client_node
+    # chunk_blend_steps): on the key turn an unblended re-plan stepped the reference 2-7 deg against the 2.9 deg clip.
+    chunk_blend_steps: 0               # off: the 8/8 run had no blending; 4 (rotation) is the option for the turn jitter
+    chunk_blend_mode: rotation          # positions as predicted: blending them too delayed the insertion's lateral corrections (5 misses in 10)
+    gripper_max_width_m: 1.0
     gripper_min_width_m: 0.0
 
     # --- Tactile channels: off (visuomotor policy) ---

@@ -24,7 +24,11 @@
     </General>
     <Discovery>
       <ParticipantIndex>auto</ParticipantIndex>
-      <MaxAutoParticipantIndex>32</MaxAutoParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+      <!-- Announce this participant to the peers every 5 s instead of Cyclone's 30 s: with unicast-only discovery a
+           node started after its peer (the home service after a station restart, the policy client after it) is only
+           found at the next announcement, and the first service call after a restart waited minutes for that. -->
+      <SPDPInterval>5s</SPDPInterval>
       <Peers>
         <Peer address="192.168.18.62" />
         <Peer address="192.168.18.1" />

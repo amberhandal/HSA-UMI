@@ -1,4 +1,6 @@
 folder,checkpoint,condition,n_trials,n_success,success_rate,n_miss,n_jam,n_timeout,median_success_time_s,first_trial,last_trial
+extf_ep020_wrist_soft_270deg,extf_ep020,wrist_soft_270deg,26,24,0.923,1,1,0,16.9,2026-12-03 10:03:31,2026-12-04 00:21:44
 stiff_f_ep015_wrist_stiff_0deg,stiff_f_ep015,wrist_stiff_0deg,25,22,0.88,3,0,0,24.8,2026-12-02 17:30:26,2026-12-02 19:10:00
+v2f_ep025_b_learned_level,v2f_ep025_b,learned_level,26,15,0.577,6,2,2,45.3,2026-12-04 00:55:34,2026-12-04 02:19:48
 v2f_ep025_learned_level,v2f_ep025,learned_level,27,13,0.481,7,2,5,36.9,2026-12-01 13:09:16,2026-12-01 16:52:50
 wplate_ep020_learned_level_wrist,wplate_ep020,learned_level_wrist,11,1,0.091,4,6,0,24.6,2026-12-01 17:15:41,2026-12-02 13:56:23
