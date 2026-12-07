@@ -38,13 +38,15 @@ command -v uv >/dev/null || { log "installing uv"; curl -LsSf https://astral.sh/
 
 # --- 3. the repos, side by side under $WS, all on $BRANCH ---
 mkdir -p "$WS"; cd "$WS"
-clone() { # name url
-  if [ -d "$1/.git" ]; then log "$1: already cloned, fetching $BRANCH"; git -C "$1" fetch -q origin "$BRANCH" && git -C "$1" checkout -q "$BRANCH" && git -C "$1" pull -q --ff-only origin "$BRANCH" || true
-  else log "cloning $1"; git clone -q -b "$BRANCH" "$2" "$1"; fi
+clone() { # name url [branch]
+  local b="${3:-$BRANCH}"
+  if [ -d "$1/.git" ]; then log "$1: already cloned, fetching $b"; git -C "$1" fetch -q origin "$b" && git -C "$1" checkout -q "$b" && git -C "$1" pull -q --ff-only origin "$b" || true
+  else log "cloning $1"; git clone -q -b "$b" "$2" "$1"; fi
 }
 clone HSA-UMI "$GH/HSA-UMI.git"
-clone wrist_control "$GH/wrist_control.git"
-clone robosuite_wrist "$GH/robosuite_wrist.git"
+# the wrist and sim repos are James's; their main carries everything that ran (merged 2026-12-07)
+clone wrist_control "${HSA_WRIST_GITHUB:-https://github.com/javtges}/wrist_control.git" main
+clone robosuite_wrist "${HSA_WRIST_GITHUB:-https://github.com/javtges}/robosuite_wrist.git" main
 log "HSA-UMI submodules (the policy fork, the impedance controller, franka_ros2 for franka_msgs, the gripper driver)"
 git -C HSA-UMI submodule update --init --recursive -- external/polyumi_diffusion_policy external/franka_streaming_impedance_controller external/franka_ros2 external/franka_gripper_control
 for r in HSA-UMI wrist_control robosuite_wrist HSA-UMI/external/polyumi_diffusion_policy HSA-UMI/external/franka_streaming_impedance_controller; do
