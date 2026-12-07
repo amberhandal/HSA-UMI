@@ -10,12 +10,12 @@
 #     ARDUCAM=0 ./rollout_session.sh noarducam_ep025               # task=hsa_umi_wrist_no_arducam: wrist state only, no baseplate camera
 #     ARDUCAM=plate ./rollout_session.sh plate_ep030               # task=hsa_umi_wrist_plate: wrist state + plate pose, no camera image
 #     ARDUCAM=none ./rollout_session.sh v2f_ep025                 # task=hsa_umi_force on the wrist: nothing but tip camera + force sent; the wrist stack runs for the applier
-#     INFERENCE_PORT=8003 ./rollout_session.sh stiff_f_ep015 ...     # the checkpoint's server port on lamb, through the ssh tunnel (localhost)
+#     INFERENCE_PORT=8003 ./rollout_session.sh stiff_f_ep015 ...     # the checkpoint's server port on the GPU server, through the ssh tunnel (localhost)
 #     TELEOP=0 ./rollout_session.sh ep025                          # no reposition window (teleop + tip camera viewer); the client runs the camera
 #     ./rollout_session.sh --kill                                  # ^C every pane, then close the session
 #
 # Everything lands in <dataset>/eval/<checkpoint>/: ledger.csv (one row per trial), bags/r_NN (one bag per
-# trial), figures/. Start ./station_session.sh first (the arm) and serve the checkpoint on lamb
+# trial), figures/. Start ./station_session.sh first (the arm) and serve the checkpoint on the GPU server
 # (RUNBOOK §8); the client's URL is $INFERENCE_URL. Every pane is sourced (setup_franka_env.sh, which overlays
 # the wrist workspace). The camera and the ledger are RUN; the wrist stack, the GUI, the client, the bag and
 # home are only PRE-TYPED: press Enter.
@@ -110,8 +110,8 @@ WHITE_BALANCE="${WHITE_BALANCE:-${S_WB:-4600}}"
 SATURATION="${SATURATION:-${S_SAT:-90}}"          # 0-128, the camera's default 90
 BLUE_GAIN="${BLUE_GAIN:-${S_BG:-1.0}}"            # restamp_image multiplies the blue channel
 CAMERA_FROM="$([ -n "$S_EXP" ] && echo "from the demos' sidecar" || echo "script defaults: no sidecar in $DATA")"
-# The policy server. lamb's ports are not reachable through the VPN, so the default goes through the ssh tunnel
-# (scratchpad lamb_tunnel.sh: ssh -N -L 8002:localhost:8002 -L 8003:localhost:8003 ... lamb); INFERENCE_PORT picks the
+# The policy server. The GPU server's ports are usually not reachable directly (VPN), so the default goes through the
+# ssh tunnel (tools/gpu_tunnel.sh: ssh -N -L 800N:localhost:800N $HSA_GPU_HOST); INFERENCE_PORT picks the
 # checkpoint's port, INFERENCE_URL overrides the whole URL. The launch checks /health and says if nothing answers.
 INFERENCE_PORT="${INFERENCE_PORT:-8002}"
 INFERENCE_URL="${INFERENCE_URL:-http://localhost:$INFERENCE_PORT/predict_cartesian/}"
@@ -119,7 +119,7 @@ INFERENCE_HEALTH="${INFERENCE_URL%predict_cartesian/}health"
 if curl -s -m 4 -o /dev/null -w '%{http_code}' "$INFERENCE_HEALTH" 2>/dev/null | grep -q 200; then
   INFERENCE_STATE="answers /health"
 else
-  INFERENCE_STATE="NOT ANSWERING $INFERENCE_HEALTH -- start the lamb tunnel (ssh -N -L $INFERENCE_PORT:localhost:$INFERENCE_PORT lamb) or check the server before the first trial"
+  INFERENCE_STATE="NOT ANSWERING $INFERENCE_HEALTH -- start tools/gpu_tunnel.sh (ssh -N -L $INFERENCE_PORT:localhost:$INFERENCE_PORT ${HSA_GPU_HOST:-gpu}) or check the server before the first trial"
   echo "WARNING: policy server $INFERENCE_STATE" >&2
 fi
 # Defaults true because the line is only PRE-TYPED, never run, and the station has its own execute_arm flag.

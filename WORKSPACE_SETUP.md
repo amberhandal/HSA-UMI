@@ -43,7 +43,14 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
 
 ### One-time, by hand
 
-1. **ssh.** Copy `~/.ssh/config` entries and keys from handell, or make new keys and add them to the NUC and lamb:
+1. **ssh keys and config.** Two machines need key login from the laptop: the arm box (the NUC, `jailfranka`) and the
+   GPU server that serves and trains policies (any machine with a GPU, Docker and ssh; the guide calls it `gpu`).
+   One key per target keeps them revocable separately:
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_jailfranka -C "$(whoami)@$(hostname -s) jailfranka" -N ""
+   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_gpu       -C "$(whoami)@$(hostname -s) gpu"       -N ""
+   ```
+   Add to `~/.ssh/config` (create it with `chmod 600`); fill in the GPU server's host name and your user there:
    ```
    Host jailfranka        # the NUhaptics NUC, over the USB link
        HostName 10.0.0.2
@@ -51,13 +58,27 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
        IdentityFile ~/.ssh/id_ed25519_jailfranka
        IdentitiesOnly yes
        SetEnv HSA_ROBOT=fr3
-   Host lamb.mech.northwestern.edu
-       User yui0833
-       IdentityFile ~/.ssh/id_ed25519_lamb
+   Host gpu               # the policy server / training machine
+       HostName <gpu-server.example.edu>
+       User <your user there>
+       IdentityFile ~/.ssh/id_ed25519_gpu
        IdentitiesOnly yes
+       ServerAliveInterval 15
    ```
-   lamb needs the Northwestern VPN; the NUC needs the USB link below. The NUC's `/etc/ssh/sshd_config` accepts
-   `SetEnv HSA_ROBOT` already.
+   Install the public keys with the password login you already have (the NUC needs the USB link below up first):
+   ```bash
+   ssh-copy-id -i ~/.ssh/id_ed25519_jailfranka.pub jailfranka
+   ssh-copy-id -i ~/.ssh/id_ed25519_gpu.pub gpu
+   ```
+   (`ssh-copy-id` is OpenSSH's; if the server only allows keys already, paste the `.pub` line into its
+   `~/.ssh/authorized_keys` by another route.) Check both: `ssh jailfranka hostname` and `ssh gpu hostname` must
+   answer without a password prompt. If the GPU server sits behind a VPN, connect it first. The NUC's
+   `/etc/ssh/sshd_config` accepts `SetEnv HSA_ROBOT` already.
+
+   Then tell the scripts the alias: in `config/env.<hostname>.sh` (the bootstrap copies it from handell's) set
+   `HSA_GPU_HOST=gpu`. `tools/gpu_tunnel.sh` and `rollout_session.sh` read it; handell's file says
+   `lamb.mech.northwestern.edu`. GitHub: `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""`, add the `.pub` at
+   https://github.com/settings/keys, and clone with `git@github.com:` URLs, or keep HTTPS and let git ask for a token.
 2. **The NUC link.** A USB Ethernet adapter cabled to the NUC's own adapter. One NetworkManager profile, and only one
    (a second profile with the same address on a dead port routes the NUC traffic into nothing, which is the
    "No route to host" at deploy):
@@ -113,14 +134,29 @@ The home response ends with "settled onto the taught TCP pose: … after the joi
 3 mm / 1 deg is normal. The home service latches the taught pose for the policy client, which refuses to start an
 episode more than 5 mm / 2 deg from it.
 
-### 2. Policy server tunnel (rollouts)
+### 2. The GPU server and the tunnel (rollouts)
 
-lamb's ports are not reachable through the VPN; keep this running in its own terminal:
+The laptop never runs a network: a policy server on the GPU machine answers `POST /predict_cartesian/` and the ROS
+client posts observations to it at `INFERENCE_URL`. What that machine needs, once:
+- ssh (key login as above), rootless Docker, an NVIDIA GPU with the container toolkit, and the policy fork:
+  `git clone https://github.com/amberhandal/hsa_diffusion_policy.git` plus this repo, which carries the server
+  orchestration (`serve_policy.sh`, `docker/polyumi_inference.Dockerfile`). `./deploy_lamb.sh gpu ~/repos/HSA-UMI`
+  from the laptop rsyncs this working copy there and builds the image (the script's name is historical; the first
+  argument is any ssh alias).
+- the checkpoints: `dp_outputs/<run>/checkpoints/epoch=NNNN-*.ckpt`, copied from lamb's
+  `/data/users/yui0833/dp_outputs/` (or retrained; `notes/QUEST_TRAINING.md` is the recipe for a cluster).
+- one server per checkpoint, each on its own port, from a tmux shell in the repo there:
+  `GPU=0 PORT=8002 POLICY=hsa_umi CKPT=/abs/path/epoch=0025-....ckpt ./serve_policy.sh`
+  (~30 s to load; `curl localhost:8002/health` answers 200). One client per port: a second client on the same
+  server corrupts the first one's observations.
+
+The server's ports are usually not reachable from the laptop directly (VPN), so keep this running in its own terminal:
 ```bash
-~/hsa-ws/HSA-UMI/tools/lamb_tunnel.sh        # localhost:8002-8004 -> lamb
+~/hsa-ws/HSA-UMI/tools/gpu_tunnel.sh        # localhost:8002-8004 -> $HSA_GPU_HOST (PORTS="8002 8005" for others)
 ```
-Checkpoints served on lamb (Docker, `serve_policy.sh`): 8002 `fr3_wrist_v2_sched_force` ep 25 (scheduled demos,
-camera + force), 8003 `fr3_wrist_stiff_force` ep 15 (stiff demos), 8004 the wrist-aware `fr3_wrist_v2_sched_wrist_plate`.
+Checkpoints served on lamb for the December evals: 8002 `fr3_wrist_v2_sched_force` ep 25 (scheduled demos,
+camera + force), 8003 `fr3_wrist_stiff_force` ep 15 (stiff demos), 8004 the wrist-aware
+`fr3_wrist_v2_sched_wrist_plate`, 8005 `fr3_wrist_extended_force` ep 20 (soft-wrist demos).
 
 ### 3. Rollouts
 
@@ -175,7 +211,7 @@ earlier demos. Stage keys 1-5 (align, insert, hold, turn, push), `s` saves, `f` 
 | `No route to host` at deploy | two NM profiles with 10.0.0.1, one on a dead port | `nmcli con down <the dead one>` |
 | a service call sits after the "type hash" warnings | shell not sourced, or the first call after a restart | source; wait, watch the inference pane |
 | policy client logs `NOT STARTING … from the demos' start` | the arm was not homed, or a different home name was launched | home; same `HOME_POSE=` |
-| client never moves, `POST … timed out` | tunnel down, or lamb's GPU busy (inference > 1 s) | restart `tools/lamb_tunnel.sh`; `post_timeout_s` in inference.yaml |
+| client never moves, `POST … timed out` | tunnel down, or the GPU server busy (inference > 1 s) | restart `tools/gpu_tunnel.sh`; `post_timeout_s` in inference.yaml |
 | yellow tip-camera image | wrong exposure / white balance | the session takes them from the demos now; `EXPOSURE= WHITE_BALANCE=` to override |
 | `plate NO TAGS`, baseplate camera silent | USB re-enumeration moved /dev/videoN | relaunch the wrist stack |
 | wrist stack `0/6` axes, `candump can0` silent | CAN dongle wedged (USB), or ODrive power / cable | replug the dongle on a direct port, `ip link set can0 down/up`; then the 12 V supply, the cable, the terminator |

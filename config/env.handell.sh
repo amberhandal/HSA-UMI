@@ -52,6 +52,10 @@ else
   echo "[env.handell] NUC link: ${FR3_IFACE} (profile '${FR3_NM_PROFILE}'); DDS config ${CYCLONEDDS_CONFIG_FILE}"
   unset _hsa_route _hsa_iface _hsa_dds_dir
 fi
+# The GPU server that serves policies (tools/gpu_tunnel.sh, rollout_session.sh) and trains: an ssh alias or host
+# name from ~/.ssh/config. On a new laptop point this at that machine's alias (the guide uses `gpu`).
+: "${HSA_GPU_HOST:=lamb.mech.northwestern.edu}"; export HSA_GPU_HOST
+
 # franka_description for Foxglove's URDF panel: this laptop has franka_ros2 v0.1.15 built here.
 : "${FRANKA_DESCRIPTION_WS:=${HOME}/ws/franka/install}"
 
