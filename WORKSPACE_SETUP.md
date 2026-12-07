@@ -159,44 +159,187 @@ Checkpoints served on lamb for the December evals: 8002 `fr3_wrist_v2_sched_forc
 camera + force), 8003 `fr3_wrist_stiff_force` ep 15 (stiff demos), 8004 the wrist-aware
 `fr3_wrist_v2_sched_wrist_plate`, 8005 `fr3_wrist_extended_force` ep 20 (soft-wrist demos).
 
-### 3. Rollouts
+### 3. Naming and where everything lives
+
+Every demo set is one folder under `data/key_in_hole/`, and every rollout of a checkpoint is one folder inside the
+demo set it was trained on. `data/` is git-ignored (except `data/figure_data`), so these folders exist only on the
+laptop that recorded them and wherever they were rsynced.
+
+```
+data/key_in_hole/<robot>_<tool>_<camera>/<set>/        the demo set
+    episodes/episode_NNNN.json      one sidecar per demo: outcome, stopped_by, condition, stages, camera settings
+    replay_buffer.zarr/             the demos themselves (what training exports from); episode numbering continues on resume
+    bags/session_NN/                one ROS bag per recording session (the 1 kHz wrench, TF, teleop targets); optional
+    ledger.csv, figures/            written by the post pane at the end of a session
+    <set name>.zarr.zip             the training export (successes only): export_dataset --zip
+    eval/<checkpoint label>/        one rollout run of one checkpoint
+        ledger.csv                  one row per trial (outcome, code, time_s, stall_s, placement, bag)
+        bags/r_NN/                  one bag per trial
+        session_settings.txt        every launch's flags, appended (camera settings, condition, port, server state)
+        figures/                    plot_rollout / plot_outcomes output
+```
+
+**Demo set folder, `<robot>_<tool>_<camera>/<set>`:**
+- `<robot>`: `fr3_` for the FR3 on the NUhaptics NUC, nothing for the FER (the fall sets: `rigid/`, `wrist/`).
+- `<tool>`: `wrist` (the HSA wrist), `rigid` (the rigid key mount), `passive` (the old passive wrist).
+- `<camera>`: `_ee_cam` for the Arducam at the key tip (everything since 2026-11-11); nothing for the RealSense sets.
+- `<set>`: what the wrist did. `v1`, `v2` = scheduled level (the operator stepped the wrist, the policy learns the
+  level); `stiff` = held at 0 deg; `extended` = held at 270 deg. A new set with a new wrist behaviour gets a new,
+  descriptive folder (`soft_insert_v3`, `level_schedule_b`), never a folder that already has demos of another kind:
+  the recorder refuses a mixed camera set (`SCENE`) and training treats one folder as one distribution.
+- The **condition label** (2nd argument of `record_session.sh`) is stored in every sidecar and the ledger; it is the
+  per-episode tag, the folder is the dataset. Used: `rigid`, `wrist_extended`, `passive_wrist`. Keep one label per
+  folder unless a change inside the set must be tagged (the cheat sheet's `rigid_key2` after a key swap).
+
+**Checkpoint label (1st argument of `rollout_session.sh`), `<data>_<variant>_ep<NNN>[_<suffix>]`:** the demo set it
+was trained on, the input variant, the epoch; a suffix for a repeat of the same checkpoint. Used:
+`v2f_ep025` (v2 demos, force variant, epoch 25), `v2f_ep025_b` (its repeat on a second day), `stiff_f_ep015`,
+`extf_ep020` (extended demos, force), `wplate_ep020` (v2 demos, wrist-state + plate inputs). The label is the eval
+folder's name and the ledger's `checkpoint` column, so make it say which checkpoint it is without the server.
+
+**Existing sets on handell (2026-12-07):** FR3: `fr3_wrist_ee_cam/v2` (116 demos, scheduled), `stiff` (80),
+`extended` (80, `SCENE=1`), `v1` (1, abandoned); `fr3_rigid_ee_cam/v1` (empty). FER (fall): `rigid/v1` (81),
+`rigid/v2` (113), `wrist/v1` (102), `wrist_ee_cam/v1`, `passive/v1`. Evals: `fr3_wrist_ee_cam/v2/eval/{v2f_ep025,
+v2f_ep025_b, wplate_ep020}`, `stiff/eval/stiff_f_ep015`, `extended/eval/extf_ep020`.
+
+**Home poses** live on the NUC as `~/.ros/hsa_home_<HOME_POSE>.yaml`, one per tool (`key_in_hole_wrist`,
+`key_in_hole_rigid`). Every demo set and every rollout of it must use the same taught home: the policy client
+refuses to start more than 5 mm / 2 deg from the home latched by the station. Re-teach only when the fixture moved,
+and then note the date in the set's folder (`echo "home re-taught 2026-12-02 14:13" >> <set>/NOTES.txt`).
+
+### 4. The three session scripts
+
+All three build a tmux session of pre-typed panes; Enter runs a pane, `--kill` closes the session. Each pane sources
+`setup_franka_env.sh` itself, so nothing needs sourcing before calling them. For your own terminal:
+```bash
+cd ~/hsa-ws/HSA-UMI && export HSA_ROBOT=fr3 && source setup_franka_env.sh && source ros2_ws/install/setup.bash
+```
+
+#### `station_session.sh`: the arm (always first)
+
+Deploys `nuc/` and the controller to the arm box, then opens tmux `station` with ssh panes there: **bringup** (runs
+at once; moves nothing), **inference** (Enter: move_group, the home service, the impedance controller), **check**.
+
+| flag | default | what it does |
+|---|---|---|
+| `HSA_ROBOT` | `fer` | `fr3` = the FR3 on the NUhaptics NUC over the USB link (ssh `jailfranka`); `fer` = the fall FER station (ssh `station`) |
+| `HSA_TOOL` | `wrist` | payload on the flange: `wrist` (HSA wrist + key + EE camera, 1.43 kg), `rigid` (rigid key mount) |
+| `HOME_POSE` | `key_in_hole_<tool>` | which taught home file on the NUC; keep one name per tool |
+| `SKIP_DEPLOY` | `0` | `1` = re-attach / restart without rsync and rebuild on the arm box |
+| `ROBOT_IP` | per robot | override the arm's IP (FR3: 10.0.0.19 side of the NUC) |
+| `STATION_SSH_HOST` | `jailfranka` / `station` | the ssh alias of the arm box |
+| `STATION_REPO` | `~/HSA-UMI` | where the repo lives on the arm box |
+| `--kill` | | ^C every pane and close the session |
 
 ```bash
-cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8003 ./rollout_session.sh stiff_f_ep015 data/key_in_hole/fr3_wrist_ee_cam/stiff
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./station_session.sh                    # used for every FR3 session
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 SKIP_DEPLOY=1 ./station_session.sh       # restart after a bringup crash
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 HSA_TOOL=rigid HOME_POSE=key_in_hole_rigid ./station_session.sh   # rigid mount
+```
+
+Home, from any sourced terminal (`tools/home.sh` sources the env itself):
+```bash
+tools/home.sh where     # the recorded home and how far the arm is from it (moves nothing)
+tools/home.sh set       # record the current pose as the home (moves nothing; parks the teleop first)
+tools/home.sh go        # MOVES THE ARM to the home
+tools/home.sh release   # let the SpaceMouse drive again
+```
+
+#### `record_session.sh <dataset dir> <condition>`: demos
+
+Opens tmux `record`. Windows: **wrist** (can0 + wrist launch | joint GUI | topic check), **record** (camera, runs |
+recorder, Enter | session bag, Enter), **operate** (teleop | collect_ui, runs | shell), **home** (home, Up+Enter after
+every demo | saved-demo count), **post** (tap test; ledger / plots / zip at the end).
+
+| flag / argument | default | what it does |
+|---|---|---|
+| arg 1 | `data/key_in_hole/[fr3_]wrist_ee_cam/v1` | the dataset folder; created on the first demo, appended to afterwards |
+| arg 2 | `wrist_extended` (`rigid` with `WRIST=0`) | the condition label written into every sidecar |
+| `HSA_ROBOT` | `fer` | `fr3` (frames `fr3_hsa`, the NUC's DDS); must match the station |
+| `WRIST` | `1` | `0` = no wrist window and no wrist streams (rigid mount) |
+| `SCENE` | `0` | `1` = also record the scene RealSense as `camera2_rgb`; a folder started with it must be continued with it |
+| `CAMERA` | `ee_cam` | `realsense` = the scene RealSense is camera0 (the fall sets) |
+| `EXPOSURE` `WHITE_BALANCE` `SATURATION` `BLUE_GAIN` | the folder's earlier demos, else 100 / 4600 / 90 / 1.0 | EE camera settings (exposure in 100 us units, kelvin, 0-128, gain); only override on a brand-new folder |
+| `UI_SCALE` | `2.0` | collect_ui window size (× the camera frame) |
+| `VIEW_ROTATE` | `90` for ee_cam | collect_ui view rotation, 0 / 90 / -90 / 180 |
+| `FACING` | `key` | SpaceMouse mapping: `key` = push drives down the key; `-x` = the old fixed mapping |
+| `WRIST_CAM` | the baseplate Arducam's by-id path | which device the plate camera opens |
+| `--kill` | | close the session |
+
+Keys while recording: stages `1`-`5` (align, insert, hold, turn, push), `s` save as success, `f` save as failure,
+Backspace discard; the recorder stops a demo at `max_episode_s` as a failure (`stopped_by: timeout`). The wrist is
+stepped from the SpaceMouse (keys 7 8 9 and the puck buttons).
+
+```bash
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/v2 wrist_extended            # the scheduled set
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/stiff wrist_extended          # held at 0 deg
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 SCENE=1 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/extended wrist_extended   # held at 270, with the scene camera
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 WRIST=0 ./record_session.sh data/key_in_hole/fr3_rigid_ee_cam/v1 rigid               # rigid mount, no wrist
+```
+
+**A new set:** pick the folder name by the rules above, run the line with the new path; the first saved demo creates
+it. Set the camera once (`EXPOSURE=60 WHITE_BALANCE=2800 SATURATION=90 BLUE_GAIN=1.1`, the values the December sets
+used) because every later session and every rollout copies the first sidecar's settings.
+**Continuing a set after stopping:** the identical line (same folder, condition and `SCENE`). The recorder continues
+the episode numbering from the store, the camera settings come from the folder, the bag pane opens the next
+`session_NN`. Check the count in the home window matches `ls episodes | wc -l` before the first new demo.
+**Closing a session:** `f`/`s` the running demo, `--kill`, then from the post pane (or any sourced shell):
+```bash
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/v2 --episodes                  # per-demo table
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/v2 --csv data/key_in_hole/fr3_wrist_ee_cam/v2/ledger.csv
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/v2 --zip -o data/key_in_hole/fr3_wrist_ee_cam/v2/fr3_wrist_v2.zarr.zip   # training export, successes only
+```
+The zip goes to the GPU server (`rsync` into its `data/`), and the training run is named after the set
+(`hsa_umi_<set>_<variant>`, e.g. `fr3_wrist_v2_sched_force`): the checkpoint label at rollout time comes from that name.
+
+#### `rollout_session.sh <checkpoint label> <dataset dir>`: evaluation
+
+Opens tmux `rollout`. Windows: **wrist** (as above), **trial** (policy client | trial bag | home), **ledger** (the
+ledger, runs | wrench throttle, runs | shell), **post** (plots), **reposition** (tip camera viewer + parked teleop).
+
+| flag / argument | default | what it does |
+|---|---|---|
+| arg 1 | required | the checkpoint label: names `<dataset>/eval/<label>/` and the ledger's checkpoint column |
+| arg 2 | `data/key_in_hole/[fr3_]wrist_ee_cam/v1` | the demo set the checkpoint was trained on: camera settings, condition and start pose come from it |
+| `HSA_ROBOT` | `fer` | `fr3`; must match the station |
+| `INFERENCE_PORT` | `8002` | the checkpoint's server port, reached as localhost through `tools/gpu_tunnel.sh` |
+| `INFERENCE_URL` | `http://localhost:$INFERENCE_PORT/predict_cartesian/` | override the whole server URL (a server on the LAN) |
+| `HSA_GPU_HOST` | `gpu` (env file) | the ssh alias named in the "server not answering" hint |
+| `ARDUCAM` | `1` | what the client sends: `1` wrist state + plate + baseplate image, `0` wrist state only, `plate` wrist state + plate pose, `none` tip camera + force only (the `_f` checkpoints) |
+| `WRIST` | `1` | `0` = no wrist window, no wrist channels (rigid-mount checkpoints) |
+| `APPLY` | `1` | `1` = the policy's wrist level is applied by the applier; `0` = hold the level set in the GUI (then set `CONDITION`) |
+| `CONDITION` | from the folder | ledger condition: `v2` → `learned_level`, `stiff` → `wrist_stiff_0deg`, `extended` → `wrist_soft_270deg`; override for a frozen-level run (`level_frozen_soft`) |
+| `TELEOP` | `1` | the reposition window with the parked SpaceMouse; `0` = the client owns the camera |
+| `SCENE` | `0` | `1` for checkpoints trained with the scene camera (the `extended` set) |
+| `CAMERA` `EXPOSURE` `WHITE_BALANCE` `SATURATION` `BLUE_GAIN` `UI_SCALE` `VIEW_ROTATE` `FACING` `WRIST_CAM` | as in record_session | same meanings; camera settings default to the demo folder's sidecar |
+| `EXECUTE_MOTION` | `true` | `false` pre-types the client with motion off (the arm box has its own execute flag too) |
+| `MAX_IMAGE_AGE_S` | `0.1` | the client refuses an observation with an older image |
+| `WRENCH_SRC` / `WRENCH_TOPIC` | the Franka broadcaster → `/hsa/wrench_100hz` | the 1 kHz → 100 Hz throttle the client and bags use |
+| `--kill` | | close the session |
+
+```bash
+~/hsa-ws/HSA-UMI/tools/gpu_tunnel.sh                                                        # its own terminal, first
 cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8002 ./rollout_session.sh v2f_ep025 data/key_in_hole/fr3_wrist_ee_cam/v2
-cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8002 ./rollout_session.sh extf_ep020 data/key_in_hole/fr3_wrist_ee_cam/extended
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8003 ./rollout_session.sh stiff_f_ep015 data/key_in_hole/fr3_wrist_ee_cam/stiff
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8005 SCENE=1 ./rollout_session.sh extf_ep020 data/key_in_hole/fr3_wrist_ee_cam/extended
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=plate INFERENCE_PORT=8004 ./rollout_session.sh wplate_ep020 data/key_in_hole/fr3_wrist_ee_cam/v2
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8002 APPLY=0 CONDITION=level_frozen_soft ./rollout_session.sh v2f_ep025_frozen270 data/key_in_hole/fr3_wrist_ee_cam/v2
 ```
-Only the checkpoint label, the demo folder and the port change between policies. The script takes the EE camera
-settings from that folder's demos, names the ledger condition from the folder (v2 → `learned_level`, stiff →
-`wrist_stiff_0deg`, extended → `wrist_soft_270deg`; `CONDITION=` overrides, e.g. `APPLY=0 CONDITION=level_frozen_soft`
-with the wrist set in the joint GUI), checks the server's /health, and appends every launch's settings to
-`<eval>/session_settings.txt`. The banner says where the camera settings came from and whether the server answers.
+Only the label, the folder, the port and `ARDUCAM`/`SCENE` change between policies; the banner says where the
+camera settings came from, the ledger condition, and whether the server answered `/health`.
 
-Windows of tmux session `rollout`:
-- **wrist**: wrist stack (Enter, sudo password: `can0` up + the launch) | joint GUI (Enter → Enable → plate flat:
-  Set Zero Here → the start level) with Publishing OFF | topic check. The stack must show `6/6` axes.
-- **trial**: policy client (Enter per trial) | trial bag (Up+Enter per trial) | home (Enter: MOVES THE ARM).
-- **ledger**: `s` success, `f` failure + code (miss / jam / timeout), `p` placement, `c` clear an aborted trial,
-  `u` undo, `q` quit. The clock runs from the first action chunk to the key; pauses over 3 s show as STALLED and are
-  summed into `stall_s`; a pause over 10 s is a new trial.
-- **post**: plot the newest bag | outcomes figure.
-- **reposition**: the tip camera on its own + a viewer + the SpaceMouse teleop, typed and parked. Enter to start it,
-  `r` to drive (keys 7 8 9 and the puck buttons step the wrist level); the client line parks it while the policy runs
-  and releases it on ^C. Never drive while the client runs.
+Per trial: home (Enter in the home pane; MOVES THE ARM) → bag (Up+Enter) → client (Enter) → watch → `s` or `f`
+plus a code (`miss`, `jam`, `timeout`) in the ledger → ^C the client → ^C the bag. `p` logs a placement, `c`
+clears an aborted trial, `u` undoes the last row, `q` quits. The clock runs from the first action chunk to the key;
+pauses over 3 s are summed into `stall_s`, a pause over 10 s starts a new trial. Between trials bring the wrist
+down from 270 deg (key 6, or the applier's idle release): holding full extension heats the FETs to 65-70 C in 40 min.
 
-Per trial: home → bag (Up+Enter) → client (Enter) → watch → `s` / `f` → ^C client → ^C bag. Between trials bring the
-wrist down from 270 deg (key 6, or the applier's idle release): holding full extension draws 1.8-2.6 A per motor and
-the FETs reached 65-70 C after 40 minutes.
-
-### 4. Recording demos
-
-```bash
-cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 SCENE=1 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/extended wrist_extended
-```
-Same wrist window as above; `record` window: camera | recorder (Enter) | session bag (Enter; without it only the replay
-buffer is written, which is what training uses); `operate`: teleop | collect_ui | shell; `home`: home (Up+Enter after
-every demo). A folder recorded with `SCENE=1` must be continued with `SCENE=1`; the camera settings follow the folder's
-earlier demos. Stage keys 1-5 (align, insert, hold, turn, push), `s` saves, `f` discards.
+**A new run:** a label that names the checkpoint; the eval folder is created on the first trial.
+**Continuing a run after stopping:** the identical line. The ledger appends rows, the bag pane picks the next
+`r_NN`, and `session_settings.txt` gets the new launch's settings, so a changed port or camera setting is on record.
+Use a suffix (`v2f_ep025_b`) when the run should be analysed separately (another day, a different server load).
+**When the policy client prints `NOT STARTING … from the demos' start`:** the arm is not at the home the demos used
+(home it, or the station was launched with another `HOME_POSE`). Never re-teach the home to make a rollout start.
 
 ### 5. Figure data
 
