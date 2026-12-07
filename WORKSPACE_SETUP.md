@@ -4,8 +4,9 @@ Everything that ran the FR3 + HSA wrist demos and rollouts in Nov-Dec 2026 lives
 by side under `~/hsa-ws`, each on its `amber-main` branch. Since 2026-12-07 `main` and `amber-main` are the same commit
 in every repo (everything used for demos, rollouts and recordings is merged); `amber-main` stays the branch to run and
 to branch from, `main` is what gets pushed and shared. The arm box (the NUhaptics NUC,
-`jailfranka`) and the training/serving server (`lamb`) are untouched by this: the laptop deploys `nuc/` to the NUC at
-every station start, and lamb keeps its own clone, the Docker image and the checkpoints.
+`jailfranka`) and the GPU server that serves and trains policies (`lamb` so far; any GPU machine with ssh and Docker,
+section 2 below) are separate: the laptop deploys `nuc/` to the NUC at every station start, and the GPU server keeps
+its own clone, the Docker image and the checkpoints.
 
 | repo | what | upstream it forks |
 |---|---|---|
@@ -146,7 +147,7 @@ client posts observations to it at `INFERENCE_URL`. What that machine needs, onc
 - the checkpoints: `dp_outputs/<run>/checkpoints/epoch=NNNN-*.ckpt`, copied from lamb's
   `/data/users/yui0833/dp_outputs/` (or retrained; `notes/QUEST_TRAINING.md` is the recipe for a cluster).
 - one server per checkpoint, each on its own port, from a tmux shell in the repo there:
-  `GPU=0 PORT=8002 POLICY=hsa_umi CKPT=/abs/path/epoch=0025-....ckpt ./serve_policy.sh`
+  `GPU_FLAG='--gpus device=0' PORT=8002 POLICY=hsa_umi CKPT=/abs/path/epoch=0025-....ckpt ./serve_policy.sh`
   (~30 s to load; `curl localhost:8002/health` answers 200). One client per port: a second client on the same
   server corrupts the first one's observations.
 
