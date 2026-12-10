@@ -16,6 +16,9 @@ its own clone, the Docker image and the checkpoints.
 | `HSA-UMI/external/franka_streaming_impedance_controller` | the streaming Cartesian impedance controller, Kilted activation fix (submodule) | cwoodhayes |
 
 
+`RUNNING.md` covers sessions (demos, rollouts, every key) and `TRAINING.md` training and serving; this file is the
+install and the one-time setup, with the session commands repeated below for convenience.
+
 ## Quick reference
 
 Every line, where it runs, in the order you need it. Explanations are in the Details below; failures are in
