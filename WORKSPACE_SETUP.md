@@ -91,6 +91,18 @@ GPU_FLAG='--gpus device=0' PORT=8002 POLICY=hsa_umi CKPT=/abs/path/epoch=0025-..
 curl localhost:8002/health                                                      # 200 when loaded (~30 s)
 ```
 
+## Everything above should be run once and only once before connecting and using the arm.
+### Now, make sure you have, plugged in:
+- yellow ethernet cable -> NUC -> Franka
+- spacemouse
+- USB CAN Adapter
+- 2 Arducam USBs
+- 1 Realsense (optional)
+
+This totals 1 ethernet port, 5 USBs (Realsense and the CAN adapter can be USBC)
+
+Then, make sure the franka is unlocked, the "soft stop" switch is on, and FCI is active.
+
 ### Every session (laptop)
 
 ```bash
@@ -98,7 +110,7 @@ cd ~/hsa-ws/HSA-UMI && export HSA_ROBOT=fr3 && source setup_franka_env.sh && sou
 ssh jailfranka 'nmcli radio wifi off; pkill firefox; nmcli radio wifi'        # before bringup: Wi-Fi off, no browser on the NUC (Desk: FCI on, arm unlocked, errors cleared, key out)
 ```
 
-#### 1. Station (the arm; always first)
+#### 1. Station (the arm; always first) -- run these on your laptop
 
 ```bash
 cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./station_session.sh                 # deploy nuc/ + controller to the NUC, open tmux 'station'
