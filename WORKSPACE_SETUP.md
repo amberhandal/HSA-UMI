@@ -1,11 +1,10 @@
 # The HSA experiment workspace: set it up on another machine
+**NOTE:** This guide assumes you are at Northwestern and have access to CRB resources.
 
-Everything that ran the FR3 + HSA wrist demos and rollouts in Nov-Dec 2026 lives in four repositories, checked out side
-by side under `~/hsa-ws`, each on its `amber-main` branch. Since 2026-12-07 `main` and `amber-main` are the same commit
-in every repo (everything used for demos, rollouts and recordings is merged); `amber-main` stays the branch to run and
-to branch from, `main` is what gets pushed and shared. The arm box (the NUhaptics NUC,
-`jailfranka`) and the GPU server that serves and trains policies (`lamb` so far; any GPU machine with ssh and Docker,
-section 2 below) are separate: the laptop deploys `nuc/` to the NUC at every station start, and the GPU server keeps
+Everything necessary for the FER/FR3 + HSA wrist demos and rollouts lives in four repositories, checked out side
+by side under `~/hsa-ws`, each on its `main` branch. The arm box (NUhaptics NUC,
+`jailfranka`) and the GPU server that serves and trains policies (any GPU machine with ssh and Docker,
+check out section 2 below) are separate: the laptop deploys `nuc/` to the NUC at every station start, and the GPU server keeps
 its own clone, the Docker image and the checkpoints.
 
 | repo | what | upstream it forks |
@@ -16,44 +15,200 @@ its own clone, the Docker image and the checkpoints.
 | `HSA-UMI/external/polyumi_diffusion_policy` | the diffusion-policy fork with the `hsa_umi_*` task configs (submodule) | aravindramaswami2030 |
 | `HSA-UMI/external/franka_streaming_impedance_controller` | the streaming Cartesian impedance controller, Kilted activation fix (submodule) | cwoodhayes |
 
-`robosuite_wrist` merged javtges's November main on 2026-12-07 (pushed to his repo). `door_demos.py` is his version
-(`--cameras` records images at demo time); the `--ee-camera`, `--hover`, `--home`, `--retry` and `--wrist-mode` options
-the December sim demos were recorded with exist only in history (commit `5fa3c7e` and before). `validate_demos.py`
-rebuilds the camera from either file format.
 
-## Install
+## Quick reference
 
-Ubuntu 24.04 with ROS 2 Kilted's apt source added (docs.ros.org, "Install Debs"). Then:
+Every line, where it runs, in the order you need it. Explanations are in the Details below; failures are in
+Troubleshooting at the bottom. **laptop** = the operator PC, **NUC** = the arm box (`ssh jailfranka`), **gpu** = the
+policy server (`ssh gpu`).
+
+### Install (laptop, once)
+
+```bash
+# Ubuntu 24.04 with the ROS 2 Kilted apt source added first (docs.ros.org, "Install Debs")
+git clone https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI      # the client-side repo
+~/hsa-ws/HSA-UMI/tools/bootstrap_workspace.sh                              # apt, uv, the other repos, submodules, venvs, both ROS builds, udev
+~/hsa-ws/HSA-UMI/tools/bootstrap_workspace.sh --no-apt                     # rerun after a failure without the sudo steps
+```
+
+### Build by hand (laptop; the bootstrap does these, rerun one after editing its sources)
+
+```bash
+cd ~/hsa-ws/wrist_control/odrive_ros_ws && bash -c 'unset VIRTUAL_ENV; src/camera_tracking/tools/build_usb_cam_patched.sh'   # usb_cam overlay with the timestamp fix
+cd ~/hsa-ws/wrist_control/odrive_ros_ws && bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && PATH=/usr/bin:$PATH colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3'   # the wrist workspace
+cd ~/hsa-ws/HSA-UMI/ros2_ws && bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && colcon build --packages-up-to polyumi_ros2 hsa_ros2'   # the client workspace
+cd ~/hsa-ws/HSA-UMI && git pull --ff-only && git submodule update --init --recursive                                      # update the checkout (then rebuild ros2_ws)
+```
+
+### ssh keys and config (laptop, once)
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_jailfranka -C "$(whoami)@$(hostname -s) jailfranka" -N ""   # key for the NUC
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_gpu       -C "$(whoami)@$(hostname -s) gpu"       -N ""   # key for the GPU server
+```
+```
+# ~/.ssh/config (create with chmod 600); fill in the GPU server's host name and user
+Host jailfranka
+    HostName 10.0.0.2
+    User nuhaptics
+    IdentityFile ~/.ssh/id_ed25519_jailfranka
+    IdentitiesOnly yes
+    SetEnv HSA_ROBOT=fr3
+Host gpu
+    HostName <gpu-server.example.edu>
+    User <your user there>
+    IdentityFile ~/.ssh/id_ed25519_gpu
+    IdentitiesOnly yes
+    ServerAliveInterval 15
+```
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519_jailfranka.pub jailfranka   # after the NUC link below is up; asks the nuhaptics password once
+ssh-copy-id -i ~/.ssh/id_ed25519_gpu.pub gpu                 # VPN first if the server needs it
+ssh jailfranka hostname && ssh gpu hostname                  # both must answer with no password prompt
+sed -i 's/^: "${HSA_GPU_HOST:=.*}"/: "${HSA_GPU_HOST:=gpu}"/' ~/hsa-ws/HSA-UMI/config/env.$(hostname -s).sh   # tell the scripts the alias
+```
+
+### NUC link (laptop, once; cable in at both ends)
+
+```bash
+nmcli -t -f DEVICE,TYPE,STATE device | grep ethernet          # the port: enp... built-in, enx... USB adapter; "disconnected" = cabled and free
+nmcli con add type ethernet ifname <interface> con-name fr3-link ipv4.method manual ipv4.addresses 10.0.0.1/24 ipv4.never-default yes   # one profile, bound to that port
+nmcli con up fr3-link && ping -c 2 10.0.0.2                    # laptop 10.0.0.1, NUC 10.0.0.2
+ip route get 10.0.0.2                                          # must say "dev <interface>" with no "via"
+nmcli con modify fr3-link connection.interface-name <interface> && nmcli con up fr3-link   # if "no suitable device found": rebind the profile
+```
+
+### GPU server (gpu, once)
+
+```bash
+# on the laptop
+./deploy_lamb.sh gpu ~/repos/HSA-UMI                                           # rsync this working copy to the server and build the image (any ssh alias works)
+# on gpu
+git clone https://github.com/amberhandal/hsa_diffusion_policy.git             # the policy fork (also pulled in as the HSA-UMI submodule)
+rsync -av <laptop>:~/hsa-ws/HSA-UMI/data/key_in_hole/<set>/<set>.zarr.zip ~/repos/HSA-UMI/data/   # a training export
+./train_policy.sh                                                               # train (task config hsa_umi_<task>); checkpoints every 5 epochs under dp_outputs/
+GPU_FLAG='--gpus device=0' PORT=8002 POLICY=hsa_umi CKPT=/abs/path/epoch=0025-....ckpt ./serve_policy.sh   # serve one checkpoint on one port (tmux shell)
+curl localhost:8002/health                                                      # 200 when loaded (~30 s)
+```
+
+### Every session (laptop)
+
+```bash
+cd ~/hsa-ws/HSA-UMI && export HSA_ROBOT=fr3 && source setup_franka_env.sh && source ros2_ws/install/setup.bash   # any terminal that talks to the arm
+ssh jailfranka 'nmcli radio wifi off; pkill firefox; nmcli radio wifi'        # before bringup: Wi-Fi off, no browser on the NUC (Desk: FCI on, arm unlocked, errors cleared, key out)
+```
+
+#### 1. Station (the arm; always first)
+
+```bash
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./station_session.sh                 # deploy nuc/ + controller to the NUC, open tmux 'station'
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 SKIP_DEPLOY=1 ./station_session.sh   # restart / re-attach without deploying
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 HSA_TOOL=rigid HOME_POSE=key_in_hole_rigid ./station_session.sh   # rigid key mount instead of the wrist
+cd ~/hsa-ws/HSA-UMI && ./station_session.sh --kill                        # close it
+# tmux 'station', every pane is ssh jailfranka:
+#   bringup    left          runs   franka_bringup, payload, controllers; moves nothing; wait for "no abort"
+#   inference  top right     Enter  move_group, home service, impedance controller; prints "home called"
+#   check      bottom right  Enter  ros2 control list_controllers: the impedance controller must be active
+```
+
+```bash
+tools/home.sh where     # the taught home and how far the arm is from it (moves nothing)
+tools/home.sh set       # record the current pose as the home (moves nothing; parks the teleop first)
+tools/home.sh go        # MOVES THE ARM to the home
+tools/home.sh release   # let the SpaceMouse drive again
+```
+
+#### 2. Record demos
+
+```bash
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/v2 wrist_extended            # scheduled-level set
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/stiff wrist_extended          # wrist held at 0 deg
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 SCENE=1 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/extended wrist_extended   # held at 270 deg, with the scene camera
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 WRIST=0 ./record_session.sh data/key_in_hole/fr3_rigid_ee_cam/v1 rigid               # rigid mount, no wrist
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 EXPOSURE=60 WHITE_BALANCE=2800 SATURATION=90 BLUE_GAIN=1.1 ./record_session.sh data/key_in_hole/fr3_wrist_ee_cam/<new set> wrist_extended   # a NEW set: set the camera once; later sessions copy it
+cd ~/hsa-ws/HSA-UMI && ./record_session.sh --kill                                                                       # close it
+# tmux 'record':
+#   wrist    | wrist stack   left          Enter  can0 up (sudo) + wrist launch: ODrives, state publisher, baseplate camera + tags; must show 6/6
+#            | joint gui     top right     Enter  Enable -> plate flat: Set Zero Here -> Extend Fully; banner green
+#            | wrist topics  bottom right  Enter  ros2 topic hz on wrist state, plate pose, baseplate camera
+#   record   | camera        left          runs   tip camera with the folder's exposure / white balance
+#            | recorder      top right     Enter  demo_recorder -> replay_buffer.zarr (+ wrench, wrist, plate streams)
+#            | session bag   bottom right  Enter  record_rollout.sh -> bags/session_NN (optional)
+#   operate  | teleop        left          Enter  SpaceMouse drives the arm; keys 7 8 9 step the wrist level
+#            | collect_ui    top right     runs   the operator window: stages 1-5, s save, f fail, Backspace discard
+#            | shell         bottom right  Enter  free sourced shell
+#   home     | home          left          Enter  MOVES THE ARM to the taught home; Up+Enter after every demo
+#            | saved demos   top right     runs   count of episodes/
+#   post     | tap test      left          Enter  check_sync.py: force spike vs camera frame
+#            | end of session top right    Enter  ledger.csv, figures/, training .zarr.zip (after --kill)
+```
+
+```bash
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/v2 --episodes                                                     # per-demo table
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/v2 --csv data/key_in_hole/fr3_wrist_ee_cam/v2/ledger.csv          # ledger
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/v2 --zip -o data/key_in_hole/fr3_wrist_ee_cam/v2/fr3_wrist_v2.zarr.zip   # training export, successes only -> rsync to gpu
+```
+
+#### 3. Roll out a policy
+
+```bash
+~/hsa-ws/HSA-UMI/tools/gpu_tunnel.sh                                                        # its own terminal, keep running: localhost:8002-8004 -> gpu
+PORTS="8002 8005" ~/hsa-ws/HSA-UMI/tools/gpu_tunnel.sh                                      # other ports
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8002 ./rollout_session.sh v2f_ep025 data/key_in_hole/fr3_wrist_ee_cam/v2        # scheduled-level policy
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8003 ./rollout_session.sh stiff_f_ep015 data/key_in_hole/fr3_wrist_ee_cam/stiff  # stiff policy
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8005 SCENE=1 ./rollout_session.sh extf_ep020 data/key_in_hole/fr3_wrist_ee_cam/extended   # soft policy, scene camera
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=plate INFERENCE_PORT=8004 ./rollout_session.sh wplate_ep020 data/key_in_hole/fr3_wrist_ee_cam/v2     # wrist-aware policy
+cd ~/hsa-ws/HSA-UMI && HSA_ROBOT=fr3 ARDUCAM=none INFERENCE_PORT=8002 APPLY=0 CONDITION=level_frozen_soft ./rollout_session.sh v2f_ep025_frozen270 data/key_in_hole/fr3_wrist_ee_cam/v2   # wrist frozen at the GUI level
+cd ~/hsa-ws/HSA-UMI && ./rollout_session.sh --kill                                                                                  # close it
+# tmux 'rollout':
+#   wrist      | wrist stack, joint gui, wrist topics   as in record     Enter  6/6 axes; GUI: Enable, Set Zero Here, the start level, Publishing OFF
+#              | wrist level applier   under topics     runs (APPLY=1)   applies the policy's level; logs wrist_switches.jsonl
+#   trial      | policy client  left          Enter  one trial per Enter; ^C ends it (parks / releases the teleop itself)
+#              | trial bag      top right     Enter  record_rollout.sh -> eval/<ckpt>/bags/r_NN; Up+Enter before each trial
+#              | home           bottom right  Enter  MOVES THE ARM to the home; Up+Enter between trials
+#   ledger     | ledger         left          runs   s success / f failure + code (miss jam timeout) / p placement / c clear / u undo / q quit
+#              | wrench 100 Hz  top right     runs   1 kHz Franka wrench -> /hsa/wrench_100hz; leave it
+#   post       | plot newest bag / outcomes / shell   Enter  plot_rollout.py on r_NN; plot_outcomes.py on the ledger
+#   reposition | tip camera     left          runs   the camera the client reads
+#              | viewer         top right     runs   collect_ui as a viewer: tip camera + force
+#              | teleop         bottom right  Enter  SpaceMouse, parked; drive ONLY while the client is stopped
+# per trial: home -> bag (Up+Enter) -> client (Enter) -> watch -> s / f in the ledger -> ^C client -> ^C bag; bring the wrist down from 270 between trials
+```
+
+#### 4. Figure data (laptop)
+
+```bash
+cd ~/hsa-ws/HSA-UMI && python3 data/figure_data/scripts/build_figure_data.py rollouts              # new rollouts -> per-trial CSVs + eval_summary.csv
+cd ~/hsa-ws/HSA-UMI && python3 data/figure_data/scripts/repair_ledger_times.py <eval dir> --apply   # re-derive a ledger's trial times from the bags
+cd ~/hsa-ws/HSA-UMI && python3 data/figure_data/scripts/make_paper_figures.py                       # the abstract figures
+```
+
+## Details
+
+### Install
+
+Ubuntu 24.04 with ROS 2 Kilted's apt source added (docs.ros.org, "Install Debs"). This is the only way it has been tested so far. Then:
 
 ```bash
 git clone https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI
 ~/hsa-ws/HSA-UMI/tools/bootstrap_workspace.sh
 ```
 
-The script installs the apt packages, uv, clones the other repos and the submodules, creates `config/env.<hostname>.sh`
-from handell's, installs the ROS-python packages and the inference library, makes the two uv venvs (Python 3.14), builds
-the wrist workspace (with the patched usb_cam overlay) and `ros2_ws`, installs the udev rules and the CPU governor. Rerun
-it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
+The script installs the apt packages, uv, clones the other repos and the submodules, creates `config/env.<hostname>.sh`, 
+installs the ROS-python packages and the inference library, makes the two uv venvs (Python 3.14), builds
+the wrist workspace and `ros2_ws`, installs the udev rules and the CPU governor.
 
-### Bootstrap issues met on a new laptop (2026-12-07)
 
-| symptom | cause | fix |
-|---|---|---|
-| `fatal: remote branch amber-main not found` at the first clone | only `main` is on GitHub; it is the same commit | clone without `-b` (the guide and the script now default to `main`) |
-| `ssh: connect to host 10.0.0.2 port 22: Connection timed out` at `ssh-copy-id` | the NUC-link profile did not exist yet (step 2 was skipped) | do step 2 first; ssh needs the link |
-| `nmcli con up fr3-link`: "no suitable device found for this connection" | the profile named the built-in port `enp0s31f6` while the cable was in the USB adapter `enx00e04c433708` | `nmcli con modify fr3-link connection.interface-name enx00e04c433708`, then up; the device list shows the real name, `disconnected` = cabled and free |
-| `unable to locate package librealsense2-utils` | not in Ubuntu's repos (handell got it from Intel's apt source); nothing here needs `realsense-viewer` | dropped from the apt list; `ros-kilted-realsense2-camera` brings its own librealsense. Rerun the script, apt installed nothing on the failed attempt |
+### One-time setup
 
-### One-time, by hand
-
-1. **ssh keys and config.** Two machines need key login from the laptop: the arm box (the NUC, `jailfranka`) and the
-   GPU server that serves and trains policies (any machine with a GPU, Docker and ssh; the guide calls it `gpu`).
+1. **ssh keys and config.** Two machines need key login from the operator PC: the arm box (the NUC, `jailfranka`) and the
+   GPU server that serves and trains policies (any machine with a GPU, Docker and ssh; this guide refers to it as `gpu`).
    One key per target keeps them revocable separately:
    ```bash
    ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_jailfranka -C "$(whoami)@$(hostname -s) jailfranka" -N ""
    ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_gpu       -C "$(whoami)@$(hostname -s) gpu"       -N ""
    ```
-   Add to `~/.ssh/config` (create it with `chmod 600`); fill in the GPU server's host name and your user there:
+   Add to `~/.ssh/config`; fill in the GPU server's host name and your user there:
    ```
    Host jailfranka        # the NUhaptics NUC, over the USB link
        HostName 10.0.0.2
@@ -76,14 +231,13 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
    (`ssh-copy-id` is OpenSSH's; if the server only allows keys already, paste the `.pub` line into its
    `~/.ssh/authorized_keys` by another route.) Check both: `ssh jailfranka hostname` and `ssh gpu hostname` must
    answer without a password prompt. If the GPU server sits behind a VPN, connect it first. The NUC's
-   `/etc/ssh/sshd_config` accepts `SetEnv HSA_ROBOT` already.
+   ssh server already accepts the `SetEnv HSA_ROBOT` line (`AcceptEnv HSA_ROBOT` in
+   `/etc/ssh/sshd_config.d/hsa.conf`); a new arm box needs that line too, or `HSA_ROBOT` is silently dropped.
 
-   Then tell the scripts the alias: in `config/env.<hostname>.sh` (the bootstrap copies it from handell's) set
-   `HSA_GPU_HOST=gpu`. `tools/gpu_tunnel.sh` and `rollout_session.sh` read it; handell's file says
-   `lamb.mech.northwestern.edu`. GitHub: `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""`, add the `.pub` at
-   https://github.com/settings/keys, and clone with `git@github.com:` URLs, or keep HTTPS and let git ask for a token.
-2. **The NUC link.** The laptop talks to the arm box over a direct Ethernet cable, laptop 10.0.0.1, NUC 10.0.0.2.
-   Either the laptop's built-in port or a USB Ethernet adapter works; what matters is the interface name, which the
+   Then tell the scripts the alias: in `config/env.<hostname>.sh` set `HSA_GPU_HOST=gpu`. `tools/gpu_tunnel.sh` and `rollout_session.sh` read it.
+
+2. **The NUC link.** The laptop talks to the arm box over a direct Ethernet cable, operator PC 10.0.0.1, NUC 10.0.0.2.
+   Either the operator PC's built-in port or a USB Ethernet adapter works; what matters is the interface name, which the
    NetworkManager profile is bound to.
 
    *Find the interface name.* With the cable plugged in at both ends:
@@ -102,7 +256,7 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
    nmcli con up fr3-link
    ping -c 2 10.0.0.2
    ```
-   Call it `fr3-link` for a built-in port and `fr3-link-usb` for an adapter, if you keep both laptops' habits; the
+   Call it `<franka_model>-link` for a built-in port and `<franka_model>-link-usb` for an adapter, if you keep both operator PCs' habits; the
    name is free. `ipv4.never-default` keeps the internet route on Wi-Fi. If NetworkManager auto-created a
    "Wired connection 1" on that port when the cable went in, delete it (`nmcli con delete "Wired connection 1"`)
    so the two don't compete. The profile sticks to the interface, so a USB adapter must be the same adapter each
@@ -111,11 +265,11 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
    *Nothing else to configure.* `config/env.<host>.sh` reads the interface from the live route to 10.0.0.2 at source
    time and pins CycloneDDS to it, so neither the scripts nor the DDS config carry the name. On the NUC side
    `~/.ros/cyclonedds_hsa_usb.xml` names the NUC's own adapter (`nuc/config/cyclonedds_hsa_usb.xml` is a copy), and
-   that does not change with the laptop.
+   that does not change with the operator PC.
 
    *Device states:* `disconnected` is what a cabled port with no active profile shows and is fine; `unavailable`
    means no cable or carrier; `connected` means a profile holds it. *"no suitable device found for this
-   connection"* at `nmcli con up` means the profile's interface name is not a device on this laptop (the
+   connection"* at `nmcli con up` means the profile's interface name is not a device on this operator PC (the
    placeholder left in, or the cable is in the USB adapter while the profile names the built-in port): compare
    `nmcli -g connection.interface-name con show fr3-link` with the device list and rebind it in place,
    `nmcli con modify fr3-link connection.interface-name <device>`, then `nmcli con up fr3-link`.
@@ -125,16 +279,15 @@ it after a failure; every step is idempotent. `--no-apt` skips the sudo steps.
    stray one down. `ssh-copy-id` or ssh timing out on 10.0.0.2 means this step is not done yet: no profile, or
    the profile on the wrong device.
 3. **USB.** CAN dongle (the Adafruit RP2040 CAN Feather, `gs_usb`), the EE Arducam OV9782, the baseplate Arducam OV9281,
-   the RealSense D435i and the SpaceMouse, each on its own port where possible: a shared hub re-enumerated the cameras
-   mid-session and wedged the CAN dongle. The dongle's firmware is `wrist_control/rp2040-can-mcp2515` (BOOT button,
-   copy the .uf2 onto the RPI-RP2 drive).
-4. **Optional: `~/ws/franka`** for Foxglove's URDF panel only: m-elwin's `franka_description`, `franka_ros2` and
-   `libfranka` (branch `panda`) built with colcon; `setup_franka_env.sh` picks it up when it exists and runs without it.
-5. **Data.** `data/` is git-ignored except `data/figure_data` (the CSV tables). The demos and rollout bags are on
-   handell under `data/key_in_hole/` (about 220 GB for the FR3 sets) and on the external drive; copy the sets you need
-   with rsync. A new recording session creates its folder itself.
+   the RealSense D435i and the SpaceMouse, each on its own port where possible.
+4. **Data.** `data/` is git-ignored except `data/figure_data` (the CSV tables).
+   On a new operator PC everything is written inside the checkout, `~/hsa-ws/HSA-UMI/data/`: `record_session.sh`
+   defaults to `data/key_in_hole/[fr3_]wrist_ee_cam/v1` (`[fr3_]rigid_ee_cam/v1` with `WRIST=0`), and
+   `rollout_session.sh` writes into the demo set's `eval/<checkpoint label>/` (layout in "Naming and where everything
+   lives" below). Run by hand outside the session scripts, `demo_recorder` defaults to `~/hsa_data/session` and
+   `record_rollout.sh` to `~/hsa_data/rollouts/`.
 
-## A session
+### A session
 
 Every terminal that talks to the arm sources the environment first (the tmux sessions below do it per pane):
 
@@ -142,12 +295,13 @@ Every terminal that talks to the arm sources the environment first (the tmux ses
 cd ~/hsa-ws/HSA-UMI && export HSA_ROBOT=fr3 && source setup_franka_env.sh && source ros2_ws/install/setup.bash
 ```
 
-**Before bringup, on the NUC** (both have bitten more than once): Wi-Fi off and no browser, or the 1 kHz loop stalls
+**Before bringup, on the NUC**: Wi-Fi off and no browser running on Franka NUC after unlocking joints and activating FCI, or the 1 kHz loop stalls
 and libfranka aborts with "motion aborted by reflex" at every start.
+
+Desk: FCI active, arm unlocked, any error acknowledged, key out of the lock.
 ```bash
 ssh jailfranka 'nmcli radio wifi off; pkill firefox; nmcli radio wifi'
 ```
-Desk: FCI active, arm unlocked, any error acknowledged, key out of the lock.
 
 ### 1. Station (the arm)
 
@@ -173,33 +327,30 @@ episode more than 5 mm / 2 deg from it.
 
 ### 2. The GPU server and the tunnel (rollouts)
 
-The laptop never runs a network: a policy server on the GPU machine answers `POST /predict_cartesian/` and the ROS
+The operator PC never runs a network: a policy server on the GPU machine answers `POST /predict_cartesian/` and the ROS
 client posts observations to it at `INFERENCE_URL`. What that machine needs, once:
 - ssh (key login as above), rootless Docker, an NVIDIA GPU with the container toolkit, and the policy fork:
   `git clone https://github.com/amberhandal/hsa_diffusion_policy.git` plus this repo, which carries the server
   orchestration (`serve_policy.sh`, `docker/polyumi_inference.Dockerfile`). `./deploy_lamb.sh gpu ~/repos/HSA-UMI`
-  from the laptop rsyncs this working copy there and builds the image (the script's name is historical; the first
+  from the operator PC rsyncs this working copy there and builds the image (the script's name is historical; the first
   argument is any ssh alias).
-- the checkpoints: `dp_outputs/<run>/checkpoints/epoch=NNNN-*.ckpt`, copied from lamb's
+- the checkpoints: `dp_outputs/<run>/checkpoints/epoch=NNNN-*.ckpt`, copied from the GPU server's
   `/data/users/yui0833/dp_outputs/` (or retrained; `notes/QUEST_TRAINING.md` is the recipe for a cluster).
 - one server per checkpoint, each on its own port, from a tmux shell in the repo there:
   `GPU_FLAG='--gpus device=0' PORT=8002 POLICY=hsa_umi CKPT=/abs/path/epoch=0025-....ckpt ./serve_policy.sh`
   (~30 s to load; `curl localhost:8002/health` answers 200). One client per port: a second client on the same
   server corrupts the first one's observations.
 
-The server's ports are usually not reachable from the laptop directly (VPN), so keep this running in its own terminal:
+The server's ports are usually not reachable from the operator PC directly (VPN), so keep this running in its own terminal:
 ```bash
 ~/hsa-ws/HSA-UMI/tools/gpu_tunnel.sh        # localhost:8002-8004 -> $HSA_GPU_HOST (PORTS="8002 8005" for others)
 ```
-Checkpoints served on lamb for the December evals: 8002 `fr3_wrist_v2_sched_force` ep 25 (scheduled demos,
-camera + force), 8003 `fr3_wrist_stiff_force` ep 15 (stiff demos), 8004 the wrist-aware
-`fr3_wrist_v2_sched_wrist_plate`, 8005 `fr3_wrist_extended_force` ep 20 (soft-wrist demos).
 
-### 3. Naming and where everything lives
+### 3. Naming and where to find everything
 
 Every demo set is one folder under `data/key_in_hole/`, and every rollout of a checkpoint is one folder inside the
 demo set it was trained on. `data/` is git-ignored (except `data/figure_data`), so these folders exist only on the
-laptop that recorded them and wherever they were rsynced.
+operator PC that recorded them and wherever they were rsynced.
 
 ```
 data/key_in_hole/<robot>_<tool>_<camera>/<set>/        the demo set
@@ -377,13 +528,83 @@ Use a suffix (`v2f_ep025_b`) when the run should be analysed separately (another
 **When the policy client prints `NOT STARTING … from the demos' start`:** the arm is not at the home the demos used
 (home it, or the station was launched with another `HOME_POSE`). Never re-teach the home to make a rollout start.
 
-### 5. Figure data
+### 5. The tmux windows, pane by pane
+
+Every window has the same layout: one pane on the left, two stacked on the right (left | top right | bottom right).
+Each pane's title is on its top border. **Runs** means the pane starts by itself; **Enter** means the command is
+typed into the pane and waits for you to read it and press Enter. Mouse is on: click a pane to focus it, scroll with
+the wheel, drag a border to resize. Switch windows with `Ctrl-b n` / `Ctrl-b p` or `Ctrl-b <number>`. Every operator PC
+pane has `setup_franka_env.sh` sourced already.
+
+#### `station` (from `station_session.sh`)
+
+One window, every pane an `ssh -t` to the arm box (`jailfranka` for the FR3, `station` for the FER) with
+`nuc/station_env.sh` sourced. A laptop sleep kills these panes and bringup with them.
+
+| pane | position | starts | what it does |
+|---|---|---|---|
+| **bringup** | left | runs | `bringup.launch.py`: franka_bringup, the end-effector frame check, the payload push (`SetLoad`), the arm controller, the static TCP frames. Moves nothing. Logged to `~/.local/state/hsa/<robot>_bringup_<date>.log` on the arm box. Wait for the controllers to come up with no abort before going on. |
+| **inference** | top right | Enter | `inference.launch.py ... home_pose:=<HOME_POSE> execute_arm:=true`: the home service and the streaming impedance controller. Prints "home called" when a home request lands. |
+| **check** | bottom right | Enter | `ros2 control list_controllers`: the impedance controller should be `active` once the inference pane is up. |
+
+#### `record` (from `record_session.sh`)
+
+| window | pane | position | starts | what it does |
+|---|---|---|---|---|
+| **wrist** (not with `WRIST=0`) | wrist stack | left | Enter | Brings up `can0` (asks for sudo) and launches `wrist_control`: the ODrive CAN bridges, the wrist controller, the wrist state publisher, the baseplate camera with AprilTags and the plate pose. |
+| | joint gui | top right | Enter | `joint_commander_gui`: the wrist's joint sliders, mount banner and publishing switch. |
+| | wrist topics | bottom right | Enter | `ros2 topic hz` on the wrist state, the plate pose and the baseplate camera: all three should be ticking before you record. |
+| **record** | camera | left | runs | The tip camera (`camera0`) with the folder's exposure / white balance / saturation / gain. With `SCENE=1`, a **scene camera** pane under it runs the RealSense too. |
+| | recorder | top right | Enter | `demo_recorder`: writes each demo into the folder's `replay_buffer.zarr`, with the wrench, wrist, plate and baseplate camera streams turned on to match `WRIST`. |
+| | session bag | bottom right | Enter | `record_rollout.sh` into the next free `bags/session_NN`. After a `^C`, Up+Enter opens the next number. |
+| **operate** | teleop | left | Enter | First prints any leftover `spacemouse_teleop` (two teleops fight over the arm), then the teleop command is pre-typed: the SpaceMouse drives the arm, and keys 7/8/9 step the wrist. |
+| | collect_ui | top right | runs | The operator's window: rotated tip camera, stage, force, plate numbers. The keys for stages, save, fail and discard go here. |
+| | shell | bottom right | Enter | A free sourced shell. |
+| **home** | home | left | Enter | Parks the teleop, calls `/polyumi/home` (MOVES THE ARM to the taught home), then releases the teleop. Up+Enter after every demo. |
+| | saved demos | top right | runs | Counts `episodes/` every 2 s. Check it against `ls episodes \| wc -l` before the first new demo. |
+| | shell | bottom right | Enter | A free sourced shell. |
+| **post** | tap test | left | Enter | `check_sync.py` on episode 0: record a short demo, tap the tool where the camera sees it, and check that the force spike lines up with the frame. |
+| | end of session | top right | Enter | Writes `ledger.csv`, draws the dataset figures into `figures/`, and exports the training `.zarr.zip` (successes only). Run it after `--kill`. |
+| | shell | bottom right | Enter | `export_dataset <folder> --episodes`: the per-demo table. |
+
+#### `rollout` (from `rollout_session.sh`)
+
+| window | pane | position | starts | what it does |
+|---|---|---|---|---|
+| **wrist** (not with `WRIST=0`) | wrist stack, joint gui, wrist topics | as in `record` | Enter | As in `record`. With `ARDUCAM=0` the baseplate camera is off and the topic check watches only the wrist state. |
+| | wrist level applier | under wrist topics | runs (only with `APPLY=1`) | Applies the policy's stiffness output to the wrist and logs every switch to `<eval>/wrist_switches.jsonl`. With `APPLY=0` the wrist holds whatever the joint GUI set. |
+| **trial** | policy client | left | Enter | `inference.launch.xml` with the server URL, camera settings and what to send (`ARDUCAM`). With `TELEOP=1` it parks the teleop while it runs and releases it on `^C`. Enter starts a trial; `^C` ends it. |
+| | trial bag | top right | Enter | `record_rollout.sh` into the next free `<eval>/bags/r_NN`. Up+Enter before each trial. |
+| | home | bottom right | Enter | Calls `/polyumi/home` (MOVES THE ARM). Up+Enter between trials. With `SCENE=1`, a **scene camera** pane under it runs the RealSense. |
+| **ledger** | ledger | left | runs | `rollout_ledger`: type `s` or `f` (plus a code) to record the outcome; `p` placement, `c` clear, `u` undo, `q` quit. Writes `<eval>/ledger.csv`. |
+| | wrench 100 Hz | top right | runs | Throttles the 1 kHz Franka wrench to `/hsa/wrench_100hz` for the client and the bags. Leave it running. |
+| | shell | bottom right | Enter | A free sourced shell. |
+| **post** | plot newest bag | left | Enter | `plot_rollout.py` on the newest `r_NN`: chunks vs executed, latency, tracking and force. |
+| | outcomes | top right | Enter | `plot_outcomes.py` on the ledger into `<eval>/figures`. |
+| | shell | bottom right | Enter | `cat <eval>/ledger.csv`. |
+| **reposition** (not with `TELEOP=0`) | tip camera | left | runs | The tip camera. With this window the client does not open the camera itself. |
+| | viewer (tip cam + force) | top right | runs | `collect_ui` as a viewer: the tip camera and force the whole time. |
+| | teleop | bottom right | Enter | SpaceMouse teleop, started held. Use it ONLY while the client is stopped, to move the arm or wrist between trials. |
+
+### 6. Figure data
 
 `data/figure_data/README.md`: `scripts/build_figure_data.py rollouts` cuts new rollouts into per-trial CSVs,
 `scripts/repair_ledger_times.py <eval dir> --apply` re-derives a ledger's trial times from the bags,
 `scripts/make_paper_figures.py` draws the abstract figures.
 
-## Troubleshooting that has actually happened
+## Troubleshooting
+
+### Bootstrap and first setup
+
+| symptom | cause | fix |
+|---|---|---|
+| `fatal: remote branch amber-main not found` at the first clone | only `main` is on GitHub; it is the same commit | clone without `-b` |
+| `unable to locate package librealsense2-utils` | not in Ubuntu's repos; nothing here needs `realsense-viewer` | dropped from the apt list; rerun the script (apt installed nothing on the failed attempt) |
+| `ros2_ws/install/setup.bash: No such file or directory` at the source line | the ros2_ws build did not run or failed; `setup_franka_env.sh` warns about it just above | run the ros2_ws build line from "Build by hand" and read its error |
+| `ssh: connect to host 10.0.0.2 port 22: Connection timed out` at `ssh-copy-id` | the NUC-link profile did not exist yet ("The NUC link", step 2 of the section below, was skipped) | do that step first; ssh needs the link |
+| `nmcli con up fr3-link`: "no suitable device found for this connection" | the profile named the built-in port `enp0s31f6` while the cable was in the USB adapter `enx00e04c433708` | `nmcli con modify fr3-link connection.interface-name enx00e04c433708`, then up; the device list shows the real name, `disconnected` = cabled and free |
+
+### Sessions
 
 | symptom | cause | fix |
 |---|---|---|
@@ -395,4 +616,4 @@ Use a suffix (`v2f_ep025_b`) when the run should be analysed separately (another
 | yellow tip-camera image | wrong exposure / white balance | the session takes them from the demos now; `EXPOSURE= WHITE_BALANCE=` to override |
 | `plate NO TAGS`, baseplate camera silent | USB re-enumeration moved /dev/videoN | relaunch the wrist stack |
 | wrist stack `0/6` axes, `candump can0` silent | CAN dongle wedged (USB), or ODrive power / cable | replug the dongle on a direct port, `ip link set can0 down/up`; then the 12 V supply, the cable, the terminator |
-| `EXPOSURE: unbound variable` or `display_scale` type error | an old checkout of the session scripts | pull amber-main |
+| `EXPOSURE: unbound variable` or `display_scale` type error | an old checkout of the session scripts | `git pull` on main |
