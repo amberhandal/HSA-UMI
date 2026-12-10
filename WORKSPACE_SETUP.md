@@ -35,8 +35,9 @@ git clone https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI      # the
 
 ```bash
 cd ~/hsa-ws/wrist_control/odrive_ros_ws && bash -c 'unset VIRTUAL_ENV; src/camera_tracking/tools/build_usb_cam_patched.sh'   # usb_cam overlay with the timestamp fix
-cd ~/hsa-ws/wrist_control/odrive_ros_ws && bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && PATH=/usr/bin:$PATH colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3'   # the wrist workspace
-cd ~/hsa-ws/HSA-UMI/ros2_ws && bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && colcon build --packages-up-to polyumi_ros2 hsa_ros2'   # the client workspace
+~/hsa-ws/HSA-UMI/tools/make_ros_venv.sh                                    # the ROS venv (~/hsa-ws/ros_venv) + both workspaces below; after a pull that changes requirements.txt
+cd ~/hsa-ws/wrist_control/odrive_ros_ws && bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && PATH=/usr/bin:$PATH ~/hsa-ws/ros_venv/bin/python -m colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3'   # the wrist workspace
+cd ~/hsa-ws/HSA-UMI/ros2_ws && bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && ~/hsa-ws/ros_venv/bin/python -m colcon build --packages-up-to polyumi_ros2 hsa_ros2'   # the client workspace
 cd ~/hsa-ws/HSA-UMI && git pull --ff-only && git submodule update --init --recursive                                      # update the checkout (then rebuild ros2_ws)
 ```
 
@@ -245,8 +246,15 @@ git clone https://github.com/amberhandal/HSA-UMI.git ~/hsa-ws/HSA-UMI
 ```
 
 The script installs the apt packages, uv, clones the other repos and the submodules, creates `config/env.<hostname>.sh`, 
-installs the ROS-python packages and the inference library, makes the two uv venvs (Python 3.14), builds
-the wrist workspace and `ros2_ws`, installs the udev rules and the CPU governor.
+makes the two uv venvs (Python 3.14), makes the ROS venv and builds the wrist workspace and `ros2_ws` with it
+(`tools/make_ros_venv.sh`), installs the udev rules and the CPU governor.
+
+**The ROS venv**, `~/hsa-ws/ros_venv`: the system Python 3.12 (rclpy and the apt ROS packages are built for it) with
+`--system-site-packages`, plus the pinned `requirements.txt` and the inference library, so nothing is pip-installed
+into the system Python. Building with its python (`ros_venv/bin/python -m colcon build`) writes it into every node's
+launcher, so `ros2 run` uses it; `setup_franka_env.sh` also activates it, which replaces any other active venv. Always
+rebuild that way or with `tools/make_ros_venv.sh`: a bare `colcon build` puts the nodes back on `/usr/bin/python3` and
+the system packages (apt's scipy 1.11 crashes the teleop: `Rotation ** int`).
 
 
 ### One-time setup

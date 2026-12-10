@@ -57,11 +57,7 @@ cd "$WS/HSA-UMI"
 HOSTENV="config/env.$(hostname -s).sh"
 [ -f "$HOSTENV" ] || { log "creating $HOSTENV from handell's"; cp config/env.handell.sh "$HOSTENV"; }
 
-# --- 5. Python: the system python packages the ROS nodes import, the inference library, the two uv venvs ---
-log "pip --user packages for the ROS python"
-pip install --user --break-system-packages -q --no-deps -r requirements.txt   # pinned; --no-deps keeps apt's numpy 1.26
-pip install --user --break-system-packages -q wandb
-pip install --user --break-system-packages -q --no-deps -e inference_server/
+# --- 5. Python: the two uv venvs (the ROS venv is made with the builds, step 6) ---
 log "uv sync (HSA-UMI venv: ingest, lint)"
 uv sync -q
 log "sim venv (robosuite_env, Python 3.14)"
@@ -69,16 +65,17 @@ cd "$WS/robosuite_wrist"
 [ -d robosuite_env ] || uv venv -q robosuite_env --python 3.14
 uv pip install -q --python robosuite_env/bin/python -r requirements.txt
 
-# --- 6. ROS builds: the wrist workspace (with the patched usb_cam overlay), then HSA-UMI's ros2_ws ---
-log "wrist_control/odrive_ros_ws"
+# --- 6. ROS: rosdep and the patched usb_cam overlay, then the ROS venv (~/hsa-ws/ros_venv: requirements.txt + the
+#        inference library) and both workspaces built by its python, so the nodes run in it ---
+log "rosdep + patched usb_cam (wrist_control/odrive_ros_ws)"
 cd "$WS/wrist_control/odrive_ros_ws"
 bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && rosdep install --from-paths src --ignore-src -r -y --rosdistro kilted -q || true'
 bash -c 'unset VIRTUAL_ENV; src/camera_tracking/tools/build_usb_cam_patched.sh'
-bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && PATH=/usr/bin:$PATH colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3'
-log "HSA-UMI/ros2_ws"
+log "rosdep (HSA-UMI/ros2_ws)"
 cd "$WS/HSA-UMI/ros2_ws"
 bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && rosdep install --from-paths src --ignore-src -r -y --rosdistro kilted -q || true'
-bash -c 'unset VIRTUAL_ENV; source /opt/ros/kilted/setup.bash && colcon build --packages-up-to polyumi_ros2 hsa_ros2'
+log "ROS venv + both workspaces"
+ROS_VENV="$WS/ros_venv" "$WS/HSA-UMI/tools/make_ros_venv.sh"
 
 # --- 7. udev rules and the CPU governor (sudo) ---
 if [ "$DO_APT" = 1 ]; then

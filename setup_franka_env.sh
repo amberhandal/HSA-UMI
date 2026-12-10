@@ -111,6 +111,15 @@ esac
 cd "$_polyumi_pwd"
 unset _polyumi_pwd
 
+# --- The ROS venv (tools/make_ros_venv.sh): the node launchers already point at it; activating it puts its
+# python3 first on PATH for scripts run as `python3 ...` / `#!/usr/bin/env python3`, and replaces any other active
+# venv (its activate deactivates the previous one). Absent: the system python, as before.
+: "${ROS_VENV:=$(dirname "$POLYUMI_ROOT")/ros_venv}"
+if [ -f "$ROS_VENV/bin/activate" ]; then
+  [ "${VIRTUAL_ENV:-}" = "$ROS_VENV" ] || source "$ROS_VENV/bin/activate"
+  echo "[setup_franka_env] python venv: $ROS_VENV"
+fi
+
 # --- DDS: match the NUC (CycloneDDS, domain 0, unicast peers) ---
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export ROS_DOMAIN_ID=0

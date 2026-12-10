@@ -144,16 +144,18 @@ Install ingest dependencies (includes the `polyumi_pi` package for shared data t
 uv sync --group dev
 ```
 
-Install the inference protocol library for the ROS node's interpreter. `policy_client_node`
-runs under `/usr/bin/python3`, not the uv venv, and imports `polyumi_inference` for the client
-half of the protocol:
+Install the inference protocol library for the ROS nodes' interpreter. `policy_client_node`
+runs in the ROS venv (`~/hsa-ws/ros_venv`, the system Python 3.12 with its site packages), not the
+uv venv, and imports `polyumi_inference` for the client half of the protocol.
+`tools/make_ros_venv.sh` makes the venv, installs `requirements.txt` and this library into it, and
+builds the workspaces with its python:
 
 ```bash
-pip install --user --break-system-packages --no-deps -e inference_server/
+tools/make_ros_venv.sh
 ```
 
-`--no-deps` because numpy and requests arrive from apt via `rosdep` below; letting pip resolve
-them would shadow the system numpy the rest of the ROS stack links against.
+`--no-deps` throughout, because numpy arrives from apt; letting pip resolve it would shadow the
+system numpy the rest of the ROS stack links against.
 
 Build the ROS 2 workspace:
 
