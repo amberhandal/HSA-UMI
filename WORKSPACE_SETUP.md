@@ -79,6 +79,17 @@ ip route get 10.0.0.2                                          # must say "dev <
 nmcli con modify fr3-link connection.interface-name <interface> && nmcli con up fr3-link   # if "no suitable device found": rebind the profile
 ```
 
+### Clock sync (laptop, once; the NUC takes its time from this laptop)
+
+```bash
+sudo apt install chrony                                                    # replaces systemd-timesyncd
+printf 'allow 10.0.0.0/24\nlocal stratum 5\n' | sudo tee /etc/chrony/conf.d/fr3-link.conf   # serve time to the NUC, even offline
+sudo systemctl restart chrony
+ssh jailfranka 'sudo chronyc makestep'                                     # step the NUC onto this laptop's clock now
+ssh jailfranka chronyc sources                                             # must show ^* 10.0.0.1 (within a minute)
+date +%s.%N; ssh jailfranka date +%s.%N                                    # the two agree to a few ms
+```
+
 ### GPU server (gpu, once)
 
 ```bash
@@ -336,6 +347,24 @@ the system packages (apt's scipy 1.11 crashes the teleop: `Rotation ** int`).
    answers. "No route to host" or a `via` means the wrong profile is up: `nmcli con show --active`, bring the
    stray one down. `ssh-copy-id` or ssh timing out on 10.0.0.2 means this step is not done yet: no profile, or
    the profile on the wrong device.
+
+   *Clock sync, once.* The NUC's network blocks internet time (NTP), so its chrony takes its time from whatever machine
+   is at 10.0.0.1 (its chrony has `server 10.0.0.1 iburst prefer`). The operator PC
+   has to answer: Ubuntu does not run chrony by default, and without it the NUC drifts off on its own clock. The
+   clocks matter because every teleop / policy chunk is stamped with when the arm should be at each waypoint, about
+   120 ms ahead; if the NUC runs ahead of the laptop by more than that, every chunk arrives already in the past, the
+   controller drops it and the arm holds still.
+   ```bash
+   sudo apt install chrony
+   printf 'allow 10.0.0.0/24\nlocal stratum 5\n' | sudo tee /etc/chrony/conf.d/fr3-link.conf
+   sudo systemctl restart chrony
+   ssh jailfranka 'sudo chronyc makestep'
+   ssh jailfranka chronyc sources
+   ```
+   `allow` lets the NUC ask; `local stratum 5` keeps answering when this laptop is offline itself. The last line must
+   show `^* 10.0.0.1` (`^?` for the first seconds; `*` = selected). *Switching operator PCs:* the NUC follows whichever
+   laptop is on the cable, but slews slowly toward the new one; run `ssh jailfranka 'sudo chronyc makestep'` once
+   after plugging in a different laptop.
 3. **USB.** CAN dongle (the Adafruit RP2040 CAN Feather, `gs_usb`), the EE Arducam OV9782, the baseplate Arducam OV9281,
    the RealSense D435i and the SpaceMouse, each on its own port where possible.
 4. **Data.** `data/` is git-ignored except `data/figure_data` (the CSV tables).
@@ -668,6 +697,8 @@ One window, every pane an `ssh -t` to the arm box (`jailfranka` for the FR3, `st
 |---|---|---|
 | bringup dies at once with `motion aborted by reflex` | NUC Wi-Fi roaming / Firefox on the NUC; an unacknowledged Desk error; contact at activation | the ssh line above; Desk; key out of the lock |
 | `No route to host` at deploy | two NM profiles with 10.0.0.1, one on a dead port | `nmcli con down <the dead one>` |
+| teleop runs and seeds from TF, the arm does not move; teleop warns `arm is N m from the target: reseeding`; the NUC bringup pane says `Whole chunk of N waypoints was already in the past; arm is holding` | the NUC's clock is ahead of the laptop's, so every chunk is already expired when it lands: this laptop does not serve time to the NUC (no chrony, or no `allow`), or the operator PC was just swapped | "Clock sync" in One-time setup; then `ssh jailfranka 'sudo chronyc makestep'` and restart the teleop. Check: `ssh jailfranka chronyc sources` → `^* 10.0.0.1`; `date +%s.%N; ssh jailfranka date +%s.%N` agree to a few ms |
+| TF `extrapolation into the past` / `into the future` | the same clock disagreement | the same fix |
 | a service call sits after the "type hash" warnings | shell not sourced, or the first call after a restart | source; wait, watch the inference pane |
 | policy client logs `NOT STARTING … from the demos' start` | the arm was not homed, or a different home name was launched | home; same `HOME_POSE=` |
 | client never moves, `POST … timed out` | tunnel down, or the GPU server busy (inference > 1 s) | restart `tools/gpu_tunnel.sh`; `post_timeout_s` in inference.yaml |
