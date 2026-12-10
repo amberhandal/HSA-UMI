@@ -95,7 +95,7 @@ fi
 # The EE camera's settings from the demos' sidecar (ee_cam exposure=60 white_balance=2800 saturation=90 blue_gain=1.1),
 # so a checkpoint is evaluated with the image it was trained on; EXPOSURE= etc. override, and the old defaults apply
 # when the dataset has no sidecar.
-SIDECAR="$(ls "$DATA"/episodes/episode_*.json 2>/dev/null | head -1)"
+SIDECAR="$(ls "$DATA"/episodes/episode_*.json 2>/dev/null | head -1)" || true   # no demos yet: ls fails, and pipefail + set -e would exit silently
 S_EXP=""; S_WB=""; S_SAT=""; S_BG=""
 if [ -n "$SIDECAR" ]; then
   read -r S_EXP S_WB S_SAT S_BG < <(python3 - "$SIDECAR" <<'PY'

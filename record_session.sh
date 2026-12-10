@@ -85,7 +85,7 @@ else
 fi
 DATA="${DATA%/}"
 NAME="$(echo "$DATA" | sed 's|^data/||; s|/|_|g')"   # data/key_in_hole/rigid/v2 -> key_in_hole_rigid_v2
-SIDECAR="$(ls "$DATA"/episodes/episode_*.json 2>/dev/null | head -1)"
+SIDECAR="$(ls "$DATA"/episodes/episode_*.json 2>/dev/null | head -1)" || true   # no demos yet: ls fails, and pipefail + set -e would exit silently
 S_EXP=""; S_WB=""; S_SAT=""; S_BG=""
 if [ -n "$SIDECAR" ]; then
   read -r S_EXP S_WB S_SAT S_BG < <(python3 - "$SIDECAR" <<'PY'
