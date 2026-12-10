@@ -190,4 +190,3 @@ falling and says nothing.
 | `POST … timed out` on the laptop, server `inference 2-6 s` | the GPU shared with another user's rendering job | wait, move the server to the other GPU, or raise `post_timeout_s` in inference.yaml |
 | two policy clients on one port | observations corrupted for both | one client per served port |
 | offline wandb run vanished | the offline log lived inside the container | `tools/wandb_upload.py <run>` from `logs.json.txt`, or pass `WANDB_API_KEY` at launch |
-| Quest job killed at 48 h | partition limit | resubmit; `train.py` resumes from `latest.ckpt` in the same output dir |
