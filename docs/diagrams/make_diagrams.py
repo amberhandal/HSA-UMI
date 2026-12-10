@@ -61,16 +61,15 @@ OUT = pathlib.Path(__file__).parent
 # ------------------------------------------------------------------ 1. system architecture
 d = D(1700, 1100)
 # Robot (gray), left top. All pills in a container share one size.
-d.group(60, 130, 380, 330, "gray", "Franka arm")
+d.group(60, 130, 380, 330, "gray", "Franka Arm")
 d.pill(90, 160, 320, 76, "gray", "Joint torques")
 d.pill(90, 256, 320, 76, "gray", "Joint states")
 d.pill(90, 352, 320, 76, "gray", ["External wrench", "estimate (1 kHz)"])
 # HSA wrist (orange), left bottom
-d.group(60, 560, 380, 420, "orange", "HSA Wrist + Key")
+d.group(60, 560, 380, 330, "orange", "HSA Wrist")
 d.pill(90, 590, 320, 76, "orange", ["6 HSA legs, ODrive", "motors on CAN (500 kbit)"])
 d.pill(90, 686, 320, 76, "orange", ["Baseplate camera", "+ AprilTags: plate pose"])
 d.pill(90, 782, 320, 76, "orange", ["Key-tip camera", "(Arducam OV9782)"])
-d.pill(90, 878, 320, 76, "orange", "Brass key in the lock")
 # Arm box (purple), centre top
 d.group(600, 130, 460, 330, "purple", "Arm box: NUC (RT Linux, ROS 2 Humble)")
 d.pill(630, 160, 400, 76, "purple", "libfranka (FCI)")
@@ -104,9 +103,8 @@ d.arrow([(440, 628), (600, 628)], "orange", "CAN", (520, 606), both=True)
 d.arrow([(440, 724), (600, 724)], "orange", "USB", (520, 702))
 d.arrow([(440, 820), (600, 820)], "orange", "USB", (520, 798))
 d.arrow([(1300, 828), (1060, 828)], "teal", "USB / keyboard", (1180, 806), size=16)
-d.arrow([(1060, 724), (1100, 724), (1100, 349), (1300, 349)], "green", ["HTTP over ssh tunnel:", "observations → action chunks"], (1168, 300), size=15, both=True)
+d.arrow([(1060, 724), (1100, 724), (1100, 349), (1300, 349)], "green", ["HTTP over ssh tunnel:", "observations →", "action chunks"], (1180, 282), size=15, both=True)
 d.arrow([(250, 460), (250, 560)], "gray")
-d.text(850, 60, "HSA-UMI SYSTEM", 30, "#1d2126")
 d.text(850, 1040, "Demos: teleop → recorder.   Rollouts: policy client ↔ GPU server, wrist applier sets the HSA level, ledger logs each trial.", 17, "#3a414a", weight=400)
 d.save(OUT / "system_architecture.svg")
 
@@ -129,7 +127,7 @@ d.pill(590, 700, 300, 76, "teal", ["eval/<ckpt>/ledger.csv", "+ bags/r_NN per tr
 d.pill(590, 796, 300, 76, "teal", ["figure_data/ CSV tables", "(build_figure_data.py)"], size=17)
 d.group(1000, 160, 300, 540, "green", "GPU Server")
 d.pill(1020, 190, 260, 76, "green", ["train_policy.sh", "hsa_umi_<task> config"], size=16)
-d.pill(1020, 286, 260, 96, "green", ["Diffusion UNet +", "ResNet-18 image encoder,", "force / wrist inputs"], size=16)
+d.pill(1020, 286, 260, 96, "green", ["Diffusion UNet +", "CLIP ViT-B/16 encoder,", "force / wrist inputs"], size=16)
 d.pill(1020, 402, 260, 76, "green", ["checkpoints", "every 5 epochs"], size=16)
 d.pill(1020, 498, 260, 76, "green", ["serve_policy.sh", "one port per checkpoint"], size=16)
 d.pill(1020, 594, 260, 76, "green", ["wandb: train / val loss"], size=16)
@@ -145,13 +143,13 @@ d.arrow([(740, 652), (740, 700)], "teal")
 d.arrow([(740, 772), (740, 796)], "teal")
 d.arrow([(890, 624), (950, 624), (950, 228), (1000, 228)], "teal", "rsync", (985, 440), size=15)
 d.arrow([(1150, 266), (1150, 286)], "green"); d.arrow([(1150, 382), (1150, 402)], "green"); d.arrow([(1150, 478), (1150, 498)], "green")
-d.arrow([(1280, 536), (1340, 536), (1340, 238), (1460, 238)], "green", ["HTTP via", "ssh tunnel"], (1400, 300), size=15)
+d.arrow([(1280, 536), (1340, 536), (1340, 238), (1460, 238)], "green", ["HTTP via", "ssh tunnel"], (1370, 194), size=15)
 d.arrow([(1460, 632), (1370, 632), (1370, 760), (890, 760)], "purple", "ledger + bags back into the demo set's eval/ folder", (1130, 790), size=16)
 d.text(850, 950, "One demo set folder = one training distribution. A checkpoint is always rolled out against the set it was trained on (camera settings, condition, home).", 17, "#3a414a", weight=400)
 d.save(OUT / "data_pipeline.svg")
 
 # ------------------------------------------------------------------ 3. policy workflow
-d = D(1700, 340)
+d = D(1700, 290)
 d.text(850, 60, "POLICY WORKFLOW", 30, "#1d2126")
 steps = [("1", ["Station", "bringup"], "purple"),
          ("2", "Home", "purple"),
@@ -166,6 +164,5 @@ for i, (n, title, col) in enumerate(steps):
     d.pill(x + pw / 2 - 28, y, 56, 56, col, n, size=22)
     d.pill(x, y + 76, pw, 76, col, title, size=20)
     if i < len(steps) - 1: d.arrow([(x + pw + 4, y + 114), (x + pw + gap - 4, y + 114)], col)
-d.text(850, 305, "Repeat 3-7 per wrist condition (scheduled, stiff, soft).", 17, "#3a414a", weight=400)
 d.save(OUT / "policy_workflow.svg")
 print("wrote", [p.name for p in OUT.glob("*.svg")])
