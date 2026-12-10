@@ -195,6 +195,44 @@ cd ~/hsa-ws/HSA-UMI && python3 data/figure_data/scripts/repair_ledger_times.py <
 cd ~/hsa-ws/HSA-UMI && python3 data/figure_data/scripts/make_paper_figures.py                       # the abstract figures
 ```
 
+## Keys
+
+**Recording a demo:** press these in the **collect_ui camera window** (click it first: keys typed into its tmux pane
+do nothing) or in the **teleop pane**. Per demo: home → `c` → stage keys as you go → `s` / `f` / Backspace.
+
+| Key | What it does |
+|---|---|
+| `c` | start a demo (stage 1, align) |
+| `1`-`5` | jump to a stage: align, insert, hold, turn, push |
+| `Space` | next stage |
+| `s` | stop and save as a success |
+| `f` | stop and save as a failure |
+| Backspace | discard the demo (collect_ui: press twice within 2 s; teleop pane: once) |
+| `q` | quit that node (`Esc` too in collect_ui) |
+
+**Teleop pane only:**
+
+| Key | What it does |
+|---|---|
+| `6` / `7` / `8` / `9` | wrist level: extra stiff 60° / stiff 120° / home 180° / soft 270° (fully extended) |
+| `x` | toggle the wrist between its stiff and soft setpoints |
+| `r` | re-seed the target from the arm's measured pose; in a rollout, release the parked teleop |
+| `p` | print the target and measured pose |
+| `n` | skip a row of the demo plan |
+
+**SpaceMouse buttons** (wrist levels need the wrist on): tap left = one level stiffer (down to 0°, contracted), tap
+right = one level softer, both together = home level, hold either = rotation / z mode while held.
+
+**Rollout ledger pane:** `s` success / `f` failure, each followed by a code (`miss`, `jam`, `timeout`); `p` log a
+placement; `c` clear an aborted trial; `u` undo the last row; `q` quit.
+
+**Panes in every session:** Enter runs a pre-typed command, Up + Enter repeats the last one, `^C` stops it.
+
+**tmux:** `C-b` (Ctrl+b, release, then the key) `n` / `p` next / previous window, `o` next pane, `z` zoom a pane
+(again to unzoom), `d` detach (the session keeps running; re-run the script to attach), `[` scroll (`q` to leave);
+the mouse also works: click a pane, scroll, drag a border. Close a session with `./record_session.sh --kill` (or
+`station_session.sh` / `rollout_session.sh`).
+
 ## Details
 
 ### Install
