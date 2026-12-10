@@ -1,0 +1,38 @@
+# The pip packages the ROS nodes import, for the system Python (/usr/bin/python3, the one ros2 run uses),
+# pinned to the versions the FR3 sessions run with. Not for the uv venv (pyproject.toml covers that).
+#
+#     deactivate 2>/dev/null; /usr/bin/python3 -m pip install --user --break-system-packages --no-deps -r requirements.txt
+#
+# --no-deps is required: opencv-python declares numpy>=2, and a numpy 2 in ~/.local would shadow the apt numpy 1.26
+# the ROS packages are built against. numpy, lxml (python-docx) and setuptools come from apt.
+
+# SpaceMouse teleop
+pyspacemouse==2.1.0
+easyhid==0.0.10
+cffi==2.1.1
+pycparser==3.0
+
+# Rotation ** k (teleop chunks) needs scipy >= 1.12; apt's python3-scipy is 1.11
+scipy==1.16.3
+
+opencv-python==4.12.0.88
+
+# demo_recorder / export_dataset store
+zarr==2.18.4
+numcodecs==0.13.1
+asciitree==0.3.3
+fasteners==0.20
+
+# usb_cam launch config (wrist workspace)
+pydantic==2.12.5
+pydantic_core==2.41.5
+annotated-types==0.7.0
+typing-inspection==0.4.2
+typing_extensions==4.15.0
+
+# polyumi_pi_msgs protobuf codegen
+grpcio-tools==1.71.2
+grpcio==1.86.0
+protobuf==5.29.6
+
+python-docx==1.2.0

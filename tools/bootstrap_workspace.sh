@@ -28,7 +28,7 @@ if [ "$DO_APT" = 1 ]; then
     ros-kilted-diagnostic-msgs ros-kilted-joint-state-publisher ros-kilted-robot-state-publisher \
     ros-kilted-rosidl-default-generators python3-rosdep python3-colcon-common-extensions python3-vcstool python3-empy \
     can-utils v4l-utils tmux spacenavd git curl rsync \
-    python3-pip python3-opencv python3-scipy python3-pandas python3-matplotlib python3-yaml python3-pil python3-requests
+    python3-pip python3-opencv python3-scipy python3-pandas python3-matplotlib python3-yaml python3-pil python3-requests python3-lxml
   sudo rosdep init 2>/dev/null || true
   rosdep update -q || true
 fi
@@ -59,8 +59,8 @@ HOSTENV="config/env.$(hostname -s).sh"
 
 # --- 5. Python: the system python packages the ROS nodes import, the inference library, the two uv venvs ---
 log "pip --user packages for the ROS python"
-pip install --user --break-system-packages -q pyspacemouse easyhid==0.0.10 'zarr<3' numcodecs python-docx \
-  'grpcio-tools==1.71.2' 'protobuf>=5.26.1,<6' wandb
+pip install --user --break-system-packages -q --no-deps -r requirements.txt   # pinned; --no-deps keeps apt's numpy 1.26
+pip install --user --break-system-packages -q wandb
 pip install --user --break-system-packages -q --no-deps -e inference_server/
 log "uv sync (HSA-UMI venv: ingest, lint)"
 uv sync -q
