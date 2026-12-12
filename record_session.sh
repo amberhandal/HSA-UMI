@@ -175,6 +175,7 @@ POST="ros2 run hsa_ros2 export_dataset \$D --csv \$D/ledger.csv && ros2_ws/src/h
 new_window() {  # $1 = window name; prints three pane IDs
   local a b c
   a="$(tmux new-window -t "$SESSION:" -n "$1" -P -F '#{pane_id}' -c "$REPO_DIR")"
+  pin_size "$a"
   b="$(tmux split-window -t "$a" -h -P -F '#{pane_id}' -c "$REPO_DIR")"
   c="$(tmux split-window -t "$b" -v -P -F '#{pane_id}' -c "$REPO_DIR")"
   tmux set-option -w -t "$a" pane-border-status top
@@ -201,6 +202,9 @@ type_commands() {
 
 # Mouse: click a pane to focus it, wheel to scroll, drag a border to resize. history-limit only applies to
 # panes created after it is set, so the session starts with a throwaway window that is closed once the real ones exist.
+# Build every window at a fixed size: with window-size latest a detached session takes the size of the last
+# active client (a short VS Code panel gives 3 rows: "no space for new pane"). Unpinned before attach.
+pin_size() { tmux set-option -w -t "$1" window-size manual \; resize-window -t "$1" -x 240 -y 64; }
 tmux new-session -d -s "$SESSION" -n _init -c "$REPO_DIR"
 tmux set-option -t "$SESSION" mouse on
 # No clock/hostname on the right, so a narrow terminal still shows every window name.
@@ -258,4 +262,5 @@ Per demo: home -> c -> 2 -> 3 -> s / f / Backspace.
 tmux: C-b n/p window, C-b o next pane, C-b z zoom, C-b d detach. Stop: ./record_session.sh --kill
 
 EOF
+for w in $(tmux list-windows -t "$SESSION" -F '#{window_id}'); do tmux set-option -wu -t "$w" window-size; done
 attach

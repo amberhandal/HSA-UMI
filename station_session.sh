@@ -77,10 +77,14 @@ CHECK="ros2 control list_controllers"
 # Bringup on the left, inference top right, check bottom right. Panes are addressed by ID.
 # Mouse: click a pane to focus it, wheel to scroll, drag a border to resize. history-limit only applies to
 # panes created after it is set, so the session starts with a throwaway window that is closed once the real ones exist.
+# Build every window at a fixed size: with window-size latest a detached session takes the size of the last
+# active client (a short VS Code panel gives 3 rows: "no space for new pane"). Unpinned before attach.
+pin_size() { tmux set-option -w -t "$1" window-size manual \; resize-window -t "$1" -x 240 -y 64; }
 tmux new-session -d -s "$SESSION" -n _init -c "$REPO_DIR"
 tmux set-option -t "$SESSION" mouse on
 tmux set-option -g history-limit "${HISTORY_LIMIT:-50000}"
 P_BRINGUP="$(tmux new-window -t "$SESSION:" -n station -P -F '#{pane_id}' -c "$REPO_DIR")"
+pin_size "$P_BRINGUP"
 tmux kill-window -t "$SESSION:_init"
 P_INFERENCE="$(tmux split-window -t "$P_BRINGUP" -h -P -F '#{pane_id}' -c "$REPO_DIR")"
 P_CHECK="$(tmux split-window -t "$P_INFERENCE" -v -P -F '#{pane_id}' -c "$REPO_DIR")"
@@ -115,4 +119,5 @@ After a safety stop: Desk clear, ^C + Up + Enter in bringup, then in inference.
 tmux: C-b o next pane, C-b arrows move, C-b z zoom a pane, C-b d detach. Stop: ./station_session.sh --kill
 
 EOF
+for w in $(tmux list-windows -t "$SESSION" -F '#{window_id}'); do tmux set-option -wu -t "$w" window-size; done
 attach

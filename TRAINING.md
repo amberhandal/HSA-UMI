@@ -22,9 +22,10 @@ mkdir -p /data/users/<you>/dp_outputs /data/users/<you>/hsa_data               #
 ### Export a demo set (laptop)
 
 ```bash
+# per-demo table: check outcomes and counts first
 cd ~/hsa-ws/HSA-UMI && export HSA_ROBOT=fr3 && source setup_franka_env.sh && source ros2_ws/install/setup.bash
-ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/<set> --episodes                                   # per-demo table: check outcomes and counts first
-ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/<set> --zip -o data/key_in_hole/fr3_wrist_ee_cam/<set>/fr3_wrist_<set>.zarr.zip                      # successes only
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/<set> --episodes                                   
+ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/<set> --zip -o data/key_in_hole/fr3_wrist_ee_cam/<set>/fr3_wrist_<set>.zarr.zip                      # EXPORT to GPU; successes only
 ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/<set> --zip --skip-episodes 12,13 -o .../fr3_wrist_<set>.zarr.zip   # leave bad demos out
 ros2 run hsa_ros2 export_dataset data/key_in_hole/fr3_wrist_ee_cam/<set> --zip --check -o .../fr3_wrist_<set>.zarr.zip                 # validate the zip after writing it
 ssh gpu 'mkdir -p ~/repos/HSA-UMI/data/key_in_hole/fr3_wrist_ee_cam/<set>'

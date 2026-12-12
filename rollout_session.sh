@@ -197,6 +197,7 @@ THROTTLE="ros2 run topic_tools throttle messages $WRENCH_SRC 100 $WRENCH_TOPIC"
 new_window() {  # $1 = window name; prints three pane IDs
   local a b c
   a="$(tmux new-window -t "$SESSION:" -n "$1" -P -F '#{pane_id}' -c "$REPO_DIR")"
+  pin_size "$a"
   b="$(tmux split-window -t "$a" -h -P -F '#{pane_id}' -c "$REPO_DIR")"
   c="$(tmux split-window -t "$b" -v -P -F '#{pane_id}' -c "$REPO_DIR")"
   tmux set-option -w -t "$a" pane-border-status top
@@ -218,6 +219,9 @@ type_commands() {
   done
 }
 
+# Build every window at a fixed size: with window-size latest a detached session takes the size of the last
+# active client (a short VS Code panel gives 3 rows: "no space for new pane"). Unpinned before attach.
+pin_size() { tmux set-option -w -t "$1" window-size manual \; resize-window -t "$1" -x 240 -y 64; }
 tmux new-session -d -s "$SESSION" -n _init -c "$REPO_DIR"
 tmux set-option -t "$SESSION" mouse on
 tmux set-option -t "$SESSION" status-right ''
@@ -281,4 +285,5 @@ A dry run first: edit the client line to execute_motion:=false and watch /polyum
 tmux: C-b n/p window, C-b o next pane, C-b z zoom, C-b d detach. Stop: ./rollout_session.sh --kill
 
 EOF
+for w in $(tmux list-windows -t "$SESSION" -F '#{window_id}'); do tmux set-option -wu -t "$w" window-size; done
 attach
