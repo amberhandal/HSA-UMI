@@ -381,7 +381,7 @@ measurement taken against the wrong one is not merely stale, it is meaningless.
   Measure with `ros2 topic delay <topic>`, one topic at a time -- a probe that subscribes to
   several at once measures its own backlog, since rclpy deserialises in Python and cannot keep up
   with 60 Hz of 1080p.
-- **Measured 2026-09-08 over the USB gadget link**, Pi chrony-synced to lamb at +40 us:
+- **Measured 2026-09-08 over the USB gadget link**, Pi chrony-synced to the GPU server at +40 us:
   `/pi/camera/image/compressed` **161 ms** (min 141, max 178, sd 10.7);
   `/gopro/image_raw/compressed` **10 ms** (min 9, max 17, sd 0.45). So the finger camera's
   transport runs ~150 ms behind the wrist camera's, which is more than one finger-camera frame

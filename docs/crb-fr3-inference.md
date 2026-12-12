@@ -26,12 +26,12 @@ The following script at the root of the repo enables bringing up all of the func
 
 Safe commands run themselves; robot-moving ones are pre-typed for you to press Enter on. On
 every fresh start it rsyncs `nuc/` to the NUC, runs `./deploy.sh` for the Pi and
-`./deploy_lamb.sh` for lamb, so all three run this working copy (`SKIP_DEPLOY=1` skips it).
+`./deploy_lamb.sh` for the GPU server, so all three run this working copy (`SKIP_DEPLOY=1` skips it).
 
-**lamb runs both the ROS client and the policy server.** This laptop is only a terminal, so it
-can sleep mid-run: the NUC and lamb panes are tmux *on those hosts*, and re-running the script
+**The GPU server runs both the ROS client and the policy server.** This laptop is only a terminal, so it
+can sleep mid-run: the NUC and GPU-server panes are tmux *on those hosts*, and re-running the script
 re-attaches. Per-host link settings — NIC, static IP, CycloneDDS config — live in
-`config/env.<hostname>.sh`, sourced by `setup_franka_env.sh`; lamb's are in
+`config/env.<hostname>.sh`, sourced by `setup_franka_env.sh`; the GPU server's are in
 `config/env.lamb.sh`. `./fr3_session.sh --kill` tears the whole wall down cleanly (a plain pane
 kill sends SIGHUP, which leaves the Pi's LED lit and the inference container running).
 
@@ -71,10 +71,10 @@ Velocity scaling is only applicable if the arm is being controlled by moveit, wh
 
 ## 3. Inference server
 
-`lamb` runs the policy server (port 8002) *and* the ROS client, so the client reaches it at
+The GPU server runs the policy server (port 8002) *and* the ROS client, so the client reaches it at
 `http://localhost:8002` and the request never crosses the dedicated cable. `./deploy_lamb.sh`
 pushes this working copy and runs the three build steps a plain rsync leaves stale;
-`fr3_session.sh` calls it on every fresh start, so lamb runs what you have checked out.
+`fr3_session.sh` calls it on every fresh start, so the GPU server runs what you have checked out.
 
 The dummy and the real server are the **same app** — `create_app` in the `polyumi_inference`
 library (`inference_server/`), which the ROS client imports too — with different backends. So a
@@ -83,9 +83,9 @@ one you would have seen in production. If you change anything about the request,
 both ends and both servers move together.
 
 ```bash
-# real policy, on lamb (see training-instructions.md):
+# real policy, on the GPU server (see training-instructions.md):
 CKPT=/abs/path/to/<name>.ckpt ./serve_policy.sh
-curl http://localhost:8002/health             # from lamb, where the client also runs
+curl http://localhost:8002/health             # from the GPU server, where the client also runs
 
 # or the dummy oscillator — no GPU, no checkpoint:
 cd inference_server && uv run dummy-server    # :8000
@@ -281,7 +281,7 @@ What is worth knowing about it:
 - **The Pi has the same requirement**, for a different reason: it stamps its camera and audio
   streams in epoch nanoseconds and `pi_receiver_node` publishes those as ROS headers verbatim, so
   a drifted Pi clock silently offsets every Pi-derived timestamp. It syncs to the ROS host, not to
-  the laptop — `ssh polyumi-pi chronyc sources` → `^* lamb`. The symptom is `pi_receiver_node`
+  the laptop — `ssh polyumi-pi chronyc sources` → `^* $HSA_GPU_HOST`. The symptom is `pi_receiver_node`
   logging "Pi camera/audio stamps are N.NNNs off this host's clock"; the setup is step 6 of
   [pi-provisioning.md](pi-provisioning.md), and `./deploy.sh` warns when the Pi has not selected
   a source, or has fallen back to its own clock.

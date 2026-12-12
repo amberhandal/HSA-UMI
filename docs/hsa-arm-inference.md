@@ -5,7 +5,7 @@ control and inference layer is laid out on the Murphey Lab's Franka FER with the
 Stewart wrist, and how to bring it up. Same controller, same client, same server, same wire
 contract; what changes is the arm (FER, `arm_id:=fer`), the end effector (a wrist bolted to the
 flange, no hand), the control PC (NU-MSR's Franka station instead of CRB's NUC) and where the GPU
-work runs (this laptop by default, lamb as the alternative).
+work runs (this laptop by default, the GPU server as the alternative).
 
 Status 2026-09-30: written and tested without the robot, in the deployment topology: the mock FER
 bringup, both static frames, the loaded streaming controller and `/polyumi/home` on the station,
@@ -32,8 +32,8 @@ flowchart TB
     WRIST["6-HSA Stewart wrist on fer_link8<br/>servo driver: next"]
   end
   subgraph STATION["station · NU-MSR Franka workstation · RT kernel · 192.168.18.1 · arm only"]
-    BRING["fer_bringup.launch.py<br/>franka_bringup arm_id fer · check_ee_frame · SetLoad<br/>fer_arm_controller · static TF fer_hand_tcp, hsa_tcp"]
-    INF["fer_inference.launch.py<br/>fer_home_service · streaming impedance controller (inactive until execute_arm)"]
+    BRING["bringup.launch.py robot:=fer<br/>franka_bringup arm_id fer · check_ee_frame · SetLoad<br/>fer_arm_controller · static TF fer_hand_tcp, hsa_tcp"]
+    INF["inference.launch.py robot:=fer<br/>fer_home_service · streaming impedance controller (inactive until execute_arm)"]
   end
   subgraph LAPTOP["handell · laptop · cable to the station · everything else"]
     CAM["camera.launch.xml<br/>realsense2_camera 640×480 @ 30 Hz"]
@@ -42,9 +42,9 @@ flowchart TB
     FOX["Foxglove · /polyumi/diag/* · preview"]
     SESSION["hsa_session.sh · deploy_station.sh<br/>tmux panes on the station over ssh"]
   end
-  subgraph LAMB["lamb · campus GPU server"]
+  subgraph LAMB["campus GPU server"]
     TRAIN["train_policy.sh → .ckpt"]
-    SERVER2["serve_policy.sh :8002<br/>(Option 1: POLICY_HOST=lamb)"]
+    SERVER2["serve_policy.sh :8002<br/>(Option 1: POLICY_HOST=$HSA_GPU_HOST)"]
   end
   CAM -- "/camera/color/image_raw" --> CLIENT
   BRING -. "TF fer_link0 → hsa_tcp · DDS over the cable" .-> CLIENT
@@ -57,7 +57,7 @@ flowchart TB
   CLIENT -. "diag" .-> FOX
   SESSION -. "ssh · copy nuc/ · colcon build" .-> STATION
   TRAIN -- "scp .ckpt" --> SERVER
-  CLIENT -. "HTTP over campus, if POLICY_HOST=lamb" .-> SERVER2
+  CLIENT -. "HTTP over campus, if POLICY_HOST=$HSA_GPU_HOST" .-> SERVER2
   classDef hw fill:#E4E8EC,stroke:#1B2430,color:#1B2430
   classDef kept fill:#FFFFFF,stroke:#5B6672,color:#1B2430
   classDef new fill:#D9EEEA,stroke:#0E7C70,color:#0B3F38
@@ -67,12 +67,12 @@ flowchart TB
 ```
 
 Three boxes, as at CRB. The station is PolyUMI's NUC: real-time Linux, `franka_ros2`, the
-streaming Cartesian impedance controller, and nothing else. This laptop is PolyUMI's lamb *and*
+streaming Cartesian impedance controller, and nothing else. This laptop is PolyUMI's GPU server *and*
 their operator laptop in one: it runs the camera, `policy_client_node`, Foxglove, the session
 script, and by default the policy container too, so the inference request stays on loopback
-exactly as it does on their lamb (Option 2 in
+exactly as it does on their GPU server (Option 2 in
 [hsa-architecture-options.md](hsa-architecture-options.md), measured at about 220 ms per
-inference on this laptop's RTX 500). lamb trains, and can serve instead (`POLICY_HOST=lamb`,
+inference on this laptop's RTX 500). The GPU server trains, and can serve instead (`POLICY_HOST=$HSA_GPU_HOST`,
 Option 1) when a checkpoint is too large for 4 GB or the laptop is busy.
 
 Nothing runs in Docker on the station. The one container in the system is the policy server,
@@ -150,7 +150,7 @@ printf 'Host station\n    HostName 192.168.18.1\n    User msr\n' >> ~/.ssh/confi
 
 # every session: power on the arm, unlock it, enable FCI at https://station.robot, then
 ./hsa_session.sh                  # server on this laptop (Option 2)
-POLICY_HOST=lamb ./hsa_session.sh # server on lamb (Option 1)
+POLICY_HOST=$HSA_GPU_HOST ./hsa_session.sh # server on the GPU server (Option 1)
 ```
 
 The script copies `nuc/` and the controller submodule to the station (tar over ssh: the station
@@ -166,8 +166,8 @@ controller overlay and the DDS settings to what the station's own `.bashrc` prov
 
 ```bash
 source ~/HSA-UMI/nuc/station_env.sh
-ros2 launch ~/HSA-UMI/nuc/launch/fer_bringup.launch.py
-ros2 launch ~/HSA-UMI/nuc/launch/fer_bringup.launch.py desk_end_effector:=hand   # if Desk says Franka Hand
+ros2 launch ~/HSA-UMI/nuc/launch/bringup.launch.py robot:=fer
+ros2 launch ~/HSA-UMI/nuc/launch/bringup.launch.py robot:=fer desk_end_effector:=hand   # if Desk says Franka Hand
 ```
 
 In order: `franka_bringup` (`arm_id:=fer`, `load_gripper:=false`), `check_ee_frame.py` (reads the
@@ -181,8 +181,8 @@ the piece that crashes mid-session and the one gated on FCI.
 ### 2. Station: inference stack
 
 ```bash
-ros2 launch ~/HSA-UMI/nuc/launch/fer_inference.launch.py                    # loaded, nothing moves
-ros2 launch ~/HSA-UMI/nuc/launch/fer_inference.launch.py execute_arm:=true  # servo drives the arm
+ros2 launch ~/HSA-UMI/nuc/launch/inference.launch.py robot:=fer                    # loaded, nothing moves
+ros2 launch ~/HSA-UMI/nuc/launch/inference.launch.py robot:=fer execute_arm:=true  # servo drives the arm
 ```
 
 Starts `fer_home_service` and loads `polyumi_cartesian_impedance_controller` inactive. Only
@@ -194,8 +194,8 @@ next chunk on `/polyumi/target_poses_traj` drives torques.
 ```bash
 # on this laptop (rootful Docker, so run the container as yourself):
 CKPT=/abs/path/to/<name>.ckpt USER_FLAG="--user $(id -u):$(id -g)" ./serve_policy.sh
-# on lamb (rootless Docker, the defaults):
-ssh lamb 'cd ~/repos/HSA-UMI && CKPT=/abs/path/to/<name>.ckpt ./serve_policy.sh'
+# on the GPU server (rootless Docker, the defaults):
+ssh $HSA_GPU_HOST 'cd ~/repos/HSA-UMI && CKPT=/abs/path/to/<name>.ckpt ./serve_policy.sh'
 curl http://localhost:8002/health
 ```
 
@@ -221,8 +221,8 @@ pose, then `execute_motion:=true`, e-stop in hand.
 ```bash
 # any machine with franka_ros2 built and sourced (this laptop: ~/ws/franka); pick a private domain
 export ROS_DOMAIN_ID=79 ROS_LOCALHOST_ONLY=1
-ros2 launch nuc/launch/fer_bringup.launch.py use_fake_hardware:=true robot_ip:=127.0.0.1
-ros2 launch nuc/launch/fer_inference.launch.py           # home service; the impedance spawner fails here, expected
+ros2 launch nuc/launch/bringup.launch.py robot:=fer use_fake_hardware:=true robot_ip:=127.0.0.1
+ros2 launch nuc/launch/inference.launch.py robot:=fer           # home service; the impedance spawner fails here, expected
 ros2 launch hsa_ros2 inference.launch.xml                # RealSense + client against the server on :8002
 ros2 service call /polyumi/home std_srvs/srv/Trigger "{}"   # the mock arm moves; hsa_tcp follows in TF
 ```
@@ -255,6 +255,17 @@ The move is a straight joint-space interpolation through `fer_arm_controller` at
 joint with furthest to go, without a collision check: teach start poses that such a move reaches
 safely, and watch the first home from any new pose.
 
+### Recording a rollout and plotting it
+
+```bash
+ros2_ws/src/hsa_ros2/scripts/record_rollout.sh peg_01          # laptop, while the policy or the teleop runs; Ctrl-C to stop
+ros2_ws/src/hsa_ros2/scripts/plot_rollout.py ~/hsa_data/rollouts/peg_01
+```
+
+Writes `chunks_vs_executed.png`, `latency_timeline.png` and `tracking_force.png` under the bag.
+The collection view, the dataset coverage figure, the ledger figure and the force-sync check are
+in the package README (`ros2_ws/src/hsa_ros2/README.md`, "Figures").
+
 ## 4. The files
 
 | File | Role | PolyUMI's equivalent |
@@ -263,20 +274,59 @@ safely, and watch the first home from any new pose.
 | `nuc/check_ee_frame.py` | Bringup guard: the published `fer_hand_tcp` must equal the robot's `F_T_EE`. | none (the FR3's hand frame came from the URDF) |
 | `nuc/set_payload.py` | Unchanged behaviour; grew `--calib hsa_calib`. | itself |
 | `nuc/fer_home_service.py` | `/polyumi/home`, `/polyumi/set_home` through `fer_arm_controller`. | `nuc/fr3_home_service.py` (move_group) |
-| `nuc/launch/fer_bringup.launch.py` | The hardware session. | `nuc/launch/fr3_bringup.launch.py` |
+| `nuc/robots.py` | The robot table behind `robot:=fer\|fr3`: IP, frames, calibration module, controller files, homing. | none |
+| `nuc/launch/bringup.launch.py` | The hardware session, either arm. | `nuc/launch/fr3_bringup.launch.py` (now a wrapper for `robot:=fr3`) |
 | `nuc/launch/fer_hardware.launch.py`, `nuc/config/controller_manager.yaml` | The station's own copy of `franka.launch.py` and the controller-manager parameters it loads (overrun management off). | `franka_bringup`'s `franka.launch.py` and `controllers.yaml`, used as shipped |
-| `nuc/launch/fer_inference.launch.py` | Home service + streaming controller, `execute_arm`. | `nuc/launch/fr3_inference.launch.py` |
+| `nuc/launch/inference.launch.py` | Home service + streaming controller, `execute_arm`; FR3 gripper drivers. | `nuc/launch/fr3_inference.launch.py` (now a wrapper for `robot:=fr3`) |
 | `nuc/config/hsa_controllers.yaml` | The controller's parameters for the FER and `hsa_tcp`. | `nuc/config/polyumi_controllers.yaml` |
 | `nuc/config/fer_arm_controller.yaml`, `fer_arm_controller.mock.yaml` | `fer_arm_controller` for the robot (effort) and for mock hardware (position), NU-MSR's values plus the controller `type`. | the `-t` flag and `franka_fr3_moveit_config`'s yaml |
 | `nuc/config/cyclonedds_station.xml`, `nuc/station_env.sh` | The station's DDS config and shell environment, synced with `nuc/`. | the NUC's `~/franka_ws/config/cyclonedds.xml` and `.bashrc` |
 | `deploy_station.sh`, `hsa_session.sh` | copy + build on the station; the tmux wall. | the NUC part of `fr3_session.sh`; `fr3_session.sh` |
-| `config/laptop/` | udev rule (RealSense port never autosuspends) and systemd unit (performance governor) for this laptop. | none; PolyUMI's lamb is a desktop |
+| `config/laptop/` | udev rule (RealSense port never autosuspends) and systemd unit (performance governor) for this laptop. | none; PolyUMI's GPU server is a desktop |
 | `config/env.handell.sh`, `ros2_ws/config/cyclonedds_handell.xml` | This laptop's link and DDS settings. | `config/env.lamb.sh`, `ros2_ws/config/cyclonedds_lamb.xml` |
 | `ros2_ws/src/hsa_ros2/launch/camera.launch.xml` | The RealSense, colour only, 4:3. | the `v4l2_camera` node in `stream_demo.launch.xml` |
 | `ros2_ws/src/hsa_ros2/launch/inference.launch.xml`, `config/inference.yaml` | The client, our frames and latencies. | `inference_demo.launch.xml`, `config/inference.yaml` |
-| `nuc/test_hsa_calib.py`, `test_check_ee_frame.py`, `test_fer_home_service.py`, `test_fer_inference_launch.py` | Run on the laptop with the ROS interpreter; no hardware. | the `nuc/test_*.py` beside them |
+| `nuc/test_hsa_calib.py`, `test_check_ee_frame.py`, `test_fer_home_service.py`, `test_bringup_launch.py`, `test_inference_launch.py`, `test_robots.py` | Run on the laptop with the ROS interpreter; no hardware. | the `nuc/test_*.py` beside them |
 | `ros2_ws/src/hsa_ros2/scripts/spacemouse_tail.py` | Puck-only test: the device's settle tail versus the reader's backlog after a release, per push. | — |
 | `docs/hsa-smoothness-fixes.md` | What made the arm smooth between the first two real-arm sessions, with the exact diffs. | — |
+
+## 4b. Running on the CRB FR3 instead (`robot:=fr3`)
+
+The same code drives the CRB FR3: their NUC (`jailfranka`, Humble) runs the arm, the GPU server (cabled
+straight to it) runs the client and the policy server, and the laptop is only a terminal.
+
+```bash
+./hsa_session.sh robot:=fr3                     # whole wall; GRIPPER=faulhaber to start their gripper too
+HSA_ROBOT=fr3 ./deploy_station.sh               # code-only push to the NUC
+
+# by hand, on the NUC
+export HSA_ROBOT=fr3; source ~/HSA-UMI/nuc/station_env.sh
+ros2 launch ~/HSA-UMI/nuc/launch/bringup.launch.py robot:=fr3
+ros2 launch ~/HSA-UMI/nuc/launch/inference.launch.py robot:=fr3 execute_arm:=true
+
+# on the GPU server
+export HSA_ROBOT=fr3; source ~/repos/HSA-UMI/setup_franka_env.sh
+ros2 launch hsa_ros2 inference.launch.xml robot:=fr3
+```
+
+What changes with the robot comes from `nuc/robots.py` (arm side) and
+`ros2_ws/src/hsa_ros2/config/robots/<robot>.yaml` (client side, frames only); `nuc/test_robots.py`
+keeps the two in step. For the FR3 that means `fr3_link0`, the TCP `polyumi_tcp` from
+`nuc/tcp_calib.py` (their gripper is on the flange, not the wrist), the payload from the same file,
+homing through move_group, and `-t` on the spawner because Humble's spawner reads the controller type
+only from there.
+
+Sharing their box without disturbing it:
+
+- **Separate tree and overlay.** `deploy_station.sh` puts our `nuc/` in `~/HSA-UMI` and builds our
+  controller into `~/hsa_franka_ws` on top of their `~/franka_ws`; their checkout and their build are
+  never touched. `station_env.sh` sources ours last, so ours wins in that shell only.
+- **Separate home pose.** `/polyumi/set_home` writes `~/.ros/hsa_home_pose.yaml` there, not their
+  `~/.ros/polyumi_home_pose.yaml`.
+- **One FCI holder.** Stop their `fr3-bringup` before ours; `hsa_session.sh` warns when it is live.
+- **No gripper by default.** The HSA policy's gripper output is a placeholder, so no driver starts unless
+  `gripper:=... execute_gripper:=true` (`GRIPPER=` in the session script).
+- **No mock hardware.** `use_fake_hardware:=true` is FER-only.
 
 ## 5. The facts you can't deduce by looking
 
@@ -313,7 +363,7 @@ safely, and watch the first home from any new pose.
   flight and libfranka refuses it with "Cannot perform this operation while another control or
   read operation is running"; the controller then shows active while the robot never entered
   torque mode. So the `fer_arm_controller` spawner carries `--switch-asap`, and the servo switch
-  in `fer_inference.launch.py` and both switches in `fer_home_service.py` set `activate_asap`.
+  in `inference.launch.py` and both switches in `fer_home_service.py` set `activate_asap`.
   NU-MSR's own `real.launch.py` carries the same flag. Found on the first real bringup, 2026-10-01.
 - **The station's control loop must be paced by the robot, not by the controller manager.**
   `franka_hardware` reads the robot with a call that blocks until the next 1 kHz packet, which
@@ -409,6 +459,6 @@ safely, and watch the first home from any new pose.
   `recorder.yaml`: `latency_probe -p mode:=camera -p image_topic:=/camera/color/image_raw`, the
   camera pointed at the laptop screen.
 - `latency.arm_exec` on the FER with the wrist mounted: `latency_probe -p mode:=arm`.
-- The wrist's servo driver as a third device in `fer_inference.launch.py`, gated on its own
+- The wrist's servo driver as a third device in `inference.launch.py`, gated on its own
   execute flag as `execute_gripper` gates PolyUMI's; its observation channel and action extension
   are the client and wire-format change the plan document describes.

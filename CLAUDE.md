@@ -147,13 +147,13 @@ spawner immediately makes it unretryable and a wrong gravity model is easy to mi
 message is only in the `/service_server` log. Full procedure in
 [docs/calibration-instructions.md](docs/calibration-instructions.md).
 
-**`./fr3_session.sh`** (repo root) builds the whole wall — NUC, Pi, lamb — as one
+**`./fr3_session.sh`** (repo root) builds the whole wall — NUC, Pi, GPU server — as one
 tmux session, running the safe commands and pre-typing the robot-moving ones for you to
-confirm. **lamb runs both halves** — the ROS client and the policy server — so the laptop is
+confirm. **The GPU server runs both halves** — the ROS client and the policy server — so the laptop is
 only a terminal and the inference request stays on loopback. Every fresh start (not a re-attach)
-rsyncs `nuc/` to the NUC, runs `./deploy.sh` for the Pi and `./deploy_lamb.sh` for lamb, so all
+rsyncs `nuc/` to the NUC, runs `./deploy.sh` for the Pi and `./deploy_lamb.sh` for the GPU server, so all
 three run this working copy rather than whatever they last had — `SKIP_DEPLOY=1` skips that for a
-faster re-launch. Re-run to re-attach after a disconnect; the NUC/lamb panes are remote tmux, so
+faster re-launch. Re-run to re-attach after a disconnect; the NUC/GPU server panes are remote tmux, so
 they survive. Per-host link settings (NIC, static IP, CycloneDDS config) live in
 `config/env.<hostname>.sh`, sourced by `setup_franka_env.sh`. Full reference and the exact
 environment assumptions live in [docs/crb-fr3-inference.md](docs/crb-fr3-inference.md).
@@ -174,7 +174,7 @@ crutch for the old skew.
 **The Pi needs the same treatment, against a different host.** Its camera and audio streams are
 stamped in epoch nanoseconds at the capture instant and `pi_receiver_node` republishes those
 verbatim as ROS headers, so the Pi has to agree with whichever machine runs the ROS nodes
-(`lamb`, not the laptop). This is lab-specific and not provisioned by cloud-init — the drop-ins
+(the GPU server, not the laptop). This is lab-specific and not provisioned by cloud-init — the drop-ins
 and the verification are step 6 of [docs/pi-provisioning.md](docs/pi-provisioning.md), and
 `./deploy.sh` warns on every deploy when the Pi has no synchronised source.
 
@@ -188,7 +188,7 @@ two packages:
   `fr3_session.sh` rsyncs it and symlinks it into `~/franka_ws/src`.
 - `franka_streaming_impedance_client` (ament_python) — the producer side: builds the
   absolutely-timed `MultiDOFJointTrajectory` chunks the controller splices on. Symlinked into
-  `ros2_ws/src/` so colcon builds it on the laptop/lamb.
+  `ros2_ws/src/` so colcon builds it on the laptop/GPU server.
 
 **Fix bugs in that submodule upstream, not here** — PolyUMI is one of its consumers, not its
 owner, and a local edit is lost on the next submodule update. Changing it is a PR there plus a
